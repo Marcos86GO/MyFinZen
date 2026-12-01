@@ -57,6 +57,7 @@ const ICONS={camera:'M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0
   card:'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M7 15h4', star:'M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z',
   right:'M9 6l6 6-6 6', lock:'M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3', left:'M15 6l-6 6 6 6',
   user:'M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5', shield:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  globe:'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM3.5 9h17M3.5 15h17M12 3c2.4 2.6 3.6 5.6 3.6 9s-1.2 6.4-3.6 9M12 3c-2.4 2.6-3.6 5.6-3.6 9s1.2 6.4 3.6 9',
   key:'M14 4a6 6 0 1 1-4.8 9.6L3 20v-3h3v-3h3l1.2-1.2A6 6 0 0 1 14 4zM16 8h.01', split:'M12 21v-8M12 13L6 7M12 13l6-6M6 7v4M6 7h4M18 7v4M18 7h-4'};
 const ic=(n,cls)=>`<svg class="ico${cls?' '+cls:''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]||''}"/></svg>`;
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600);}
@@ -234,6 +235,9 @@ const spHostActive=()=>!!S&&location.hash!=='#perfil';   // split.js: cuándo se
 function applyStatic(){ document.documentElement.lang=LANG; document.title='WhoseBill?';
   const t=$('#pageTitle'); if(t){ if(location.hash==='#perfil') t.textContent=L('Perfil y seguridad','Profile & security'); else t.innerHTML='Whose<span style="color:var(--accent)">Bill?</span>'; }
   const u=$('#uBtn'); if(u){ u.innerHTML=S&&SES.p?`<span class="av round sm" style="--h:${avHue(SES.p.name)}">${avInit(SES.p.name)}</span><span class="hide-sm">${esc(SES.p.name)}</span>`:''; u.setAttribute('aria-label',L('Perfil y seguridad','Profile & security')); u.title=L('Perfil y seguridad','Profile & security'); }
+  // Cambiar de idioma con un toque (se guarda como idioma preferido del usuario): el botón dice el otro idioma, en ese idioma
+  const gb=$('#langBtn'); if(gb){ const to=LANG==='en'?'es':'en'; gb.innerHTML=ic('globe')+`<span class="hide-sm">${to==='en'?'English':'Español'}</span><span class="show-sm">${to.toUpperCase()}</span>`;
+    gb.lang=to; gb.title=to==='en'?'View in English':'Ver en español'; gb.setAttribute('aria-label',gb.title); }
   const lb=$('#lockBtn'); if(lb){ lb.innerHTML=ic('lock')+`<span class="hide-sm">${L('Salir','Sign out')}</span>`; lb.title=L('Salir (bloquear)','Sign out (lock)'); lb.setAttribute('aria-label',L('Salir (bloquear)','Sign out (lock)')); }
   const bk=$('#backBtn'); if(bk){ bk.innerHTML=ic('left'); bk.style.display=location.hash==='#perfil'?'':'none'; bk.setAttribute('aria-label',L('Volver','Back')); }
   $('#updTxt').textContent=L('Hay una versión nueva.','A new version is available.'); $('#updGo').textContent=L('Actualizar','Update'); }
@@ -295,6 +299,7 @@ VIEWS.perfil=(el)=>{ const p=SES.p;
   if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));   // split.js y ticket.js ya cargados
   $('#lockBtn').onclick=()=>{ if(S) lockNow('pick'); };
   $('#uBtn').onclick=()=>{ if(S) location.hash='#perfil'; };
+  $('#langBtn').onclick=()=>{ if(!S) return; setLang(LANG==='en'?'es':'en'); toast(L('Ahora en español','Now in English')); };
   $('#backBtn').onclick=()=>{ location.hash=''; };
   applyStatic(); showGate(PROFILES.length===1?'unlock':'pick',PROFILES[0]);
   // El aviso de versión nueva solo tiene sentido si esta página ya la sirve el service worker de esta app (no el de MyFinZen)

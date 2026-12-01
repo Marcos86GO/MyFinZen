@@ -1,6 +1,6 @@
 // WhoseBill? (app independiente): guarda la app para usarla sin conexión. Solo código e iconos, nunca datos.
 // Sube VERSION en cada cambio de whosebill/ (y también la de MyFinZen, sw.js de la raíz, si cambias whosebill/core/: lo integra).
-const VERSION='w1.1.0';
+const VERSION='w1.2.0';
 const CACHE = 'whosebill-app-' + VERSION;
 // El lector de tickets (~7 MB) va en su propia caché, la misma que usa MyFinZen: se descarga una sola vez para las dos apps
 const OCR_CACHE = 'whosebill-ocr-7.0.0';

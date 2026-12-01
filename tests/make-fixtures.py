@@ -117,6 +117,9 @@ try:
     img=Image.composite(Image.new('RGB',(W,H),(0,0,0)),img,sh.filter(ImageFilter.GaussianBlur(12)))
     img=img.rotate(2.5,expand=False,fillcolor=(160,105,62),resample=Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.6))
     img.save(os.path.join(D,'receipt.jpg'),quality=85)
+    # La misma foto tumbada (90° a un lado y al otro, algo torcida) y boca abajo: el lector debe girarla antes de leerla
+    for a,n in ((92,'receipt_90.jpg'),(268,'receipt_270.jpg'),(180,'receipt_180.jpg')):
+        img.rotate(a,expand=True,fillcolor=(160,105,62),resample=Image.BICUBIC).save(os.path.join(D,n),quality=85)
 except ImportError:
     print('sin Pillow: no se genera receipt.jpg')
 print('fixtures ok')

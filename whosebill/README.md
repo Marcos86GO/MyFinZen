@@ -9,11 +9,11 @@ WhoseBill? es una app independiente (`https://marcos86go.github.io/MyFinZen/whos
 | Archivo | Qué es |
 |---|---|
 | `core/split.js` | El módulo: pantallas (nuevo ticket, preferencias, ticket, cómo pagáis, historial), cálculo del reparto y validación de los datos (`sanitizeSplits`, `sanitizeSplitPrefs`). No depende de ninguna app concreta: usa la interfaz del anfitrión (abajo) |
-| `core/ticket.js` | Lector local de tickets: prepara la foto (papel, enderezar, sombras), Tesseract y `parseReceipt` |
+| `core/ticket.js` | Lector local de tickets: prepara la foto (papel; orientación —tumbado 90°/270°, boca abajo o muy torcido— y enderezar; sombras), Tesseract y `parseReceipt` |
 | `core/help.js` | Textos de ayuda (icono «i») en español e inglés; se suman a `window.HELP` del anfitrión |
 | `core/whosebill.css` | Estilos de las pantallas del módulo (clases `sp-*`) |
 | `vendor/ocr/` | Tesseract.js 7 (Apache 2.0), copiado: sin CDN. Se descarga al usarlo por primera vez y se guarda en la caché `whosebill-ocr-…` |
-| `index.html`, `app.js`, `base.css`, `style.css` | La app independiente: anfitrión con usuarios locales cifrados (contraseña, passkey y clave de recuperación), perfil y seguridad, idioma por usuario |
+| `index.html`, `app.js`, `base.css`, `style.css` | La app independiente: anfitrión con usuarios locales cifrados (contraseña, passkey y clave de recuperación), perfil y seguridad, idioma por usuario (botón del globo en la barra, `#langBtn`, para cambiarlo con un toque) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Instalación y uso sin conexión de la app independiente. `icons/make-icons.py` genera el logo |
 
 ## Interfaz del anfitrión

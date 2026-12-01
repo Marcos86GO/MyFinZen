@@ -2,6 +2,8 @@
 @media(min-width:1000px){ .topbar{margin-left:0} main{margin:0 auto;max-width:860px} }
 .topbar{padding-right:8px}
 #uBtn{gap:8px;font-weight:550;font-size:14px}
+#langBtn{font-weight:600;font-size:14px}.show-sm{display:none}
+@media(max-width:520px){ #langBtn .show-sm{display:inline} }
 .av.sm{width:30px;height:30px;font-size:12px}
 .gate-users{margin:0 -22px}.gate-users .lrow{padding:10px 22px}
 .gate-card a{color:var(--accent)}

@@ -545,6 +545,11 @@ let ANTH=0; // peticiones a la API de Claude (WhoseBill? no debe hacer ninguna)
     ok(pr.es==='Restaurante El Prueba EUR 3 2026-11-27 2|5,1|9.5,1|18.9,3|4.5 37.9 0 37.9','ticket español con el IVA incluido '+pr.es);
     ok(pr.us==='The Test Grill 4 2026-11-20 1|Burger|16,2|Fries|9,1|Caesar Salad|12.5,1|Steak Frites|32,1|Add Egg|2 71.5 5 5.15 11.97 10 93.62','ticket de EE. UU. con descuento, impuestos, servicio, propina escrita y pago '+pr.us);
     ok(pr.ocr==='Prueba Sushi 2|6,2|11,2|15.9 32.9 2.54 35.44','errores típicos del OCR: ruido en los bordes, «[lotal», punto perdido; la tabla de propina sugerida no cuenta '+pr.ocr);
+    // Ticket tumbado (90° a un lado y al otro) o boca abajo: se detecta el giro y se endereza antes de leerlo
+    const orient=await pg.evaluate(async()=>{ const out=[], w=await ocrWorker(), file=async n=>new File([await (await fetch('tests/fixtures/'+n)).blob()],n,{type:'image/jpeg'});
+      for(const n of ['receipt.jpg','receipt_90.jpg','receipt_180.jpg','receipt_270.jpg']){ const P=await ticketPrep(await file(n)); if(P.sure.lines&&!P.sure.flip) await ocrOrient(w,P); out.push(n+':'+P.rot+(P.sure.lines&&P.sure.flip?'':'?')+(P.bin.width<P.bin.height?'':' tumbado')); }
+      const R=parseReceipt(await ocrText([await file('receipt_180.jpg')])); out.push(R.items.map(i=>i.qty+'|'+i.price).join()+' '+R.sub+' '+R.tot); return out.join(' · '); });
+    ok(orient==='receipt.jpg:0 · receipt_90.jpg:90 · receipt_180.jpg:180 · receipt_270.jpg:270 · 2|18,1|14.5,3|9,1|6.75,1|7.25 55.5 59.8','foto del ticket tumbada o boca abajo: detecta el giro (líneas de texto y punto decimal o, si no está claro, el propio lector), la endereza y la lee '+orient);
     // Sin opción de Claude: ni con clave de API ni cuando la lectura no cuadra
     await pg.evaluate(()=>{ spCurrent().tot=1; route(); }); await pg.waitForTimeout(150);
     ok(await pg.evaluate(()=>!!S.secret.apiKey&&!!$('#spWarn .alert')&&!/Claude|Anthropic/i.test($('#app').innerText)&&!$('#spAI')),'no hay opción de leer con Claude: si no cuadra, se avisa y se corrige a mano');
@@ -647,7 +652,8 @@ let ANTH=0; // peticiones a la API de Claude (WhoseBill? no debe hacer ninguna)
     await dv.click('#spPrefs > summary'); await dv.click('[data-pmode="items"]'); await dv.click('[data-ptip="20"]'); await dv.click('#spPAdd'); await dv.click('#spPAdd');
     await dv.fill('[data-pcn="0"]','Visa Ana'); await dv.fill('[data-pcn="1"]','Amex Luis'); await dv.click('[data-st="pc:0"][data-d="1"]'); await dv.waitForTimeout(150);
     ok(await dv.evaluate(()=>{ const p=S.settings.split; return p.mode==='items'&&p.tip===20&&p.cards.map(c=>c.name+':'+c.n).join()==='Visa Ana:2,Amex Luis:1'&&/Visa Ana, Amex Luis/.test($('#spPrefs .sp-psum').innerText); }),'preferencias: modo, propina y tarjetas habituales con sus personas');
-    await dv.setInputFiles('#spPick',path.join(FX,'receipt.jpg')); await dv.waitForSelector('#spTicket',{timeout:120000}); await dv.waitForTimeout(200);
+    // (la foto, tumbada: el lector la endereza)
+    await dv.setInputFiles('#spPick',path.join(FX,'receipt_270.jpg')); await dv.waitForSelector('#spTicket',{timeout:120000}); await dv.waitForTimeout(200);
     const dt=await dv.evaluate(()=>{ const s=spCurrent(); return {mode:s.mode,tip:s.tipPct,people:s.people,cards:s.cards.map(c=>c.name+':'+c.n).join(),items:s.items.length,sub:s.sub,tot:s.tot,warn:!!$('#spWarn .alert'),persons:s.persons.length,who:s.cards.map(c=>c.who.length).join()}; });
     ok(dt.mode==='items'&&dt.who==='2,1'&&dt.persons===3&&dt.tip===20&&dt.people===3&&dt.cards==='Visa Ana:2,Amex Luis:1'&&dt.items===5&&dt.sub===55.5&&dt.tot===59.8&&!dt.warn,'la foto se lee en el dispositivo y el ticket nuevo empieza con las preferencias del usuario '+JSON.stringify(dt));
     await dv.waitForTimeout(400);
@@ -697,12 +703,20 @@ let ANTH=0; // peticiones a la API de Claude (WhoseBill? no debe hacer ninguna)
     const tEn=await dv.$eval('body',e=>e.innerText); await dv.evaluate(()=>{ location.hash='#perfil'; }); await dv.waitForTimeout(200); const pEn=await dv.$eval('body',e=>e.innerText);
     const ESW=/\b(Añadir|Guardar|Cancelar|Borrar|Contraseña|Entrar|Salir|Tarjetas|Productos|Propina|Impuestos|personas|Compartir|usuario|Seguridad|Idioma)\b/;
     ok(!ESW.test(gEn+tEn+pEn)&&/Hi, Ana Prueba/.test(gEn)&&/What did each person order\?/.test(tEn)&&/Profile & security/.test(pEn),'app independiente en inglés '+((gEn+tEn+pEn).match(ESW)||[''])[0]);
+    // Botón de idioma en la barra: cambia la app al otro idioma con un toque y lo guarda como idioma preferido del usuario
+    const lb0=await dv.evaluate(()=>$('#langBtn').innerText.trim()+'|'+$('#langBtn').getAttribute('aria-label'));
+    await dv.click('#langBtn'); await dv.waitForTimeout(300);
+    const lb1=await dv.evaluate(()=>LANG+'|'+SES.p.lang+'|'+$('#pageTitle').innerText+'|'+$('#langBtn').innerText.trim()+'|'+!!$('#pfSec'));
+    await dv.evaluate(()=>{ location.hash=''; }); await dv.waitForTimeout(200); await dv.click('#langBtn'); await dv.waitForTimeout(300);
+    const lb2=await dv.evaluate(()=>LANG+'|'+SES.p.lang+'|'+/What did each person order\?/.test($('#app').innerText)+'|'+$('#langBtn').innerText.trim());
+    const lbS=await dv.evaluate(()=>IDB.get('profiles').then(v=>v.find(p=>p.name==='Ana Prueba').lang));
+    ok(lb0==='ES|Ver en español'&&lb1==='es|es|Perfil y seguridad|EN|true'&&lb2==='en|en|true|ES'&&lbS==='en','botón de idioma en la barra de la app: traduce al otro idioma al momento y lo recuerda para el usuario '+JSON.stringify([lb0,lb1,lb2,lbS]));
     if(process.env.SHOTS){ for(const [lg,w,n,h] of [['es',412,'whosebill-app-movil',''],['es',412,'whosebill-app-perfil','#perfil'],['en',412,'en-whosebill-app-movil',''],['es',1200,'whosebill-app-escritorio',''],['en',1200,'en-whosebill-app-escritorio','']]){
         await dv.setViewportSize({width:w,height:900}); await dv.evaluate(([l,h])=>{ location.hash=h; setLang(l); },[lg,h]); await dv.waitForTimeout(300); await dv.screenshot({path:process.env.SHOTS+'/'+n+'.png',fullPage:true}); }
       await dv.evaluate(()=>{ location.hash=''; SPLIT.cur=null; route(); }); await dv.waitForTimeout(200); await dv.screenshot({path:process.env.SHOTS+'/whosebill-app-inicio.png',fullPage:true}); }
-    await dv.evaluate(()=>setLang('es'));
+    await dv.evaluate(()=>setLang('es')); await dv.waitForFunction(()=>IDB.get('profiles').then(v=>v[0].lang==='es'));
     await dv.reload(); await dv.waitForTimeout(800);
-    ok(await dv.evaluate(()=>!!navigator.serviceWorker.controller&&/\/whosebill\/sw\.js$/.test(navigator.serviceWorker.controller.scriptURL)&&/Hola, Ana Prueba/.test($('#gate').innerText)),'tiene su propio service worker (instalable y sin conexión) y recuerda al único usuario');
+    { const swd=await dv.evaluate(()=>[navigator.serviceWorker.controller&&navigator.serviceWorker.controller.scriptURL,$('#gate').innerText.slice(0,300)]); ok(!!swd[0]&&/\/whosebill\/sw\.js$/.test(swd[0])&&/Hola, Ana Prueba/.test(swd[1]),'tiene su propio service worker (instalable y sin conexión) y recuerda al único usuario '+JSON.stringify(swd)); }
     ok(!dext.length&&!derr.length,'la app independiente no se conecta a nada fuera de la app y no da errores '+JSON.stringify([dext.slice(0,3),derr.slice(0,3)]));
     const oldProfiles=await dv.evaluate(()=>IDB.get('profiles'));
     await dv.close();

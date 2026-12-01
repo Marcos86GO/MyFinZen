@@ -120,14 +120,15 @@ async function spRead(files){ files=[...(files||[])].filter(f=>f&&f.size>0&&(/^i
   const imgs=[]; try{ for(const f of files) imgs.push(await spShrink(f)); }catch(e){ imgs.forEach(i=>URL.revokeObjectURL(i.url)); toast(L('No he podido abrir la foto. Prueba con otra en JPEG o PNG.','I couldn\'t open the photo. Try another one in JPEG or PNG.')); return; }
   if(!S){ imgs.forEach(i=>URL.revokeObjectURL(i.url)); return; }
   spDropImgs(); SPLIT.img=imgs; SPLIT.err=null; SPLIT.busy=true; SPLIT.prog=null; SPLIT.cur=null; spBack();
-  try{ const text=await ocrText(files,(st,pr,pass)=>{ SPLIT.prog={st,pr,pass}; spProg(); }); if(!S) return;
+  try{ const text=await ocrText(files,(st,pr,x)=>{ SPLIT.prog={st,pr,pass:x.pass||0,of:x.of||3,turn:!!x.turn}; spProg(); }); if(!S) return;
     const r=parseReceipt(text), t=sanitizeTicket({place:r.place,date:r.date,currency:r.cur,guests:r.guests,items:r.items,subtotal:r.sub,discount:r.disc,tax:r.tax,service:r.svc,tip:r.tip,total:r.tot});
     spNew(t,'photo');
     if(!t.items.length&&t.tot==null&&t.sub==null) SPLIT.err=L('No he encontrado importes en la foto. Prueba con otra más cerca, recta y con buena luz, o cópialos mirando la foto.','I couldn\'t find any amounts in the photo. Try another one closer, straight and well lit, or copy them from the photo.'); }
   catch(e){ if(!S) return; console.warn('ticket',e); spNew({},'photo'); SPLIT.err=L('No he podido leer el ticket: ','I couldn\'t read the receipt: ')+(e&&e.message||e)+' '+L('Copia los importes mirando la foto.','Copy the amounts from the photo.'); }
   finally{ SPLIT.busy=false; SPLIT.prog=null; spBack(); } }
-function spProgText(){ const p=SPLIT.prog; if(!p||!p.st) return L('Preparando la foto…','Preparing the photo…');
-  if(p.st==='recognizing text') return (p.pass?L(`No cuadra: lectura ${p.pass+1} de 3… `,`It doesn't add up: reading ${p.pass+1} of 3… `):L('Leyendo el ticket… ','Reading the receipt… '))+Math.round(p.pr*100)+' %';
+function spProgText(){ const p=SPLIT.prog; if(!p||!p.st||p.st==='prep') return L('Preparando la foto (buscando el ticket y enderezándolo)…','Preparing the photo (finding the receipt and straightening it)…');
+  if(p.st==='orient') return L('Comprobando si el ticket está boca abajo…','Checking whether the receipt is upside down…');
+  if(p.st==='recognizing text') return (p.turn?L(`No cuadra: pruebo el ticket girado (lectura ${p.pass+1} de ${p.of})… `,`It doesn't add up: trying the receipt turned (reading ${p.pass+1} of ${p.of})… `):p.pass?L(`No cuadra: lectura ${p.pass+1} de ${p.of}… `,`It doesn't add up: reading ${p.pass+1} of ${p.of}… `):L('Leyendo el ticket… ','Reading the receipt… '))+Math.round(p.pr*100)+' %';
   return L('Preparando el lector de tickets (la primera vez se descargan unos 7 MB)…','Getting the receipt reader ready (about 7 MB are downloaded the first time)…'); }
 function spProg(){ const e=$('#spProg'), b=$('#spBar'); if(e) e.textContent=spProgText(); if(b) b.style.width=Math.round(((SPLIT.prog&&SPLIT.prog.pr)||0)*100)+'%'; }
 function spDefTip(cur,svc){ if(svc>0) return 0; const t=spCfg().tip; return t!=null?t:cur==='USD'?18:0; }
