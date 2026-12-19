@@ -52,6 +52,32 @@ mk('m1_cash.pdf',["Statement","Sophisticated wealth building, simplified.","123 
  "Account number: XXXXXXX7777","Account: M1 Cash Account","Activity summary","Opening balance $20,000.00","Interest $50.00 $300.00","Withdrawals $(100.00) $(500.00)",
  "Closing balance $19,950.00","M1: The Finance Super App® Page 1 of 2","Activity Activity","Date Description Amount Date Description Amount",
  "2026-09-10 Instant transfer to M1 Invest $(100.00) 2026-09-30 Interest application $50.00"])
+# M1 de inversión: página 1 a dos columnas (valor de la cuenta a la izquierda, desglose y actividad a la derecha) y la
+# tabla de posiciones partida entre dos páginas, como en los extractos reales. El "Closing balance" es solo el efectivo.
+def mk2(fn,lines):
+    c=canvas.Canvas(os.path.join(D,fn),pagesize=letter); y=750
+    for l in lines:
+        if l=='<PAGE>': c.showPage(); y=750; continue
+        for x,t in (l if isinstance(l,list) else [(40,l)]): c.drawString(x,y,t)
+        y-=16
+    c.save()
+R=330
+mk2('m1_invest.pdf',[[(40,"Sophisticated wealth building, simplified."),(470,"Statement")],
+ [(40,"123 Test St, Chicago, IL 00000"),(R,"Statement period: 10/01/2026 to 10/31/2026")],[(R,"Account number: XXXX5150")],
+ [(R,"Account: M1 Individual Brokerage Account")],[(R,"Account title: JANE Q SAMPLE")],
+ [(40,"Account value"),(R,"Account breakdown")],[(40,"Total account value / 1-month change"),(R,"Description Last period Current period Change")],
+ [(40,"$8,010.00 / $510.00 [6.80%]"),(R,"Cash $5.00 $10.00 $5.00")],[(40,"$ 8 k"),(R,"Equities $7,495.00 $8,000.00 $505.00")],
+ [(40,"$ 4 k"),(R,"Total portfolio $7,500.00 $8,010.00 $510.00")],[(40,"$ 0"),(R,"Activity summary")],
+ [(R,"Description Current period Year to date")],[(40,"Top holdings by percentage of your account"),(R,"Opening balance $5.00")],
+ [(40,"VOO Value: $6,000.00"),(R,"Deposits $100.00 $1,200.00")],[(40,"VANGUARD INDEX FDS... P/L $1,000.00"),(R,"Securities purchased $(95.00) $(1,190.00)")],
+ [(R,"Closing balance $10.00")],"M1: The Finance Super App\u00ae Page 1 of 3","<PAGE>",
+ "Statement for account: XXXX5150 10/01/2026 to 10/31/2026","Activity","Record date Activity date Transaction Description Symbol Side Quantity Price Comm Fees Net",
+ "Trades","10/27/2026 10/27/2026 Trade Buy VOO VOO Buy 0.15833 $600.00 $0.00 $0.00 $(95.00)","Funds paid and received",
+ "10/27/2026 10/27/2026 Cash movement ACH deposit -- -- -- -- -- -- $100.00","Total portfolio","Symbol Quantity Price Market value Cost basis Unrealized P/L",
+ "VOO 10.00000 $600.00 $6,000.00 $5,000.00 $1,000.00","SMPL 20.00000 $50.00 $1,000.00 $1,100.00 $(100.00)","M1: The Finance Super App\u00ae Page 2 of 3","<PAGE>",
+ "Statement for account: XXXX5150 10/01/2026 to 10/31/2026","Total portfolio","Symbol Quantity Price Market value Cost basis Unrealized P/L",
+ "AAPL 5.00000 $200.00 $1,000.00 $600.00 $400.00","Total $8,000.00 $6,700.00 $1,300.00","Financial instrument information","Symbol Share class Description Exchange",
+ "AAPL Class A APPLE INC COM NASD","SMPL - EXAMPLE ETF TR US SML CP VALU ARCA","VOO - VANGUARD INDEX FDS S&P 500 ETF SHS ARCA","M1: The Finance Super App\u00ae Page 3 of 3"])
 mk('empower_q3.pdf',["Empower","EXAMPLE CORP 401(K) PLAN","JANE Q SAMPLE Statement Period: 07/01/2026 - 09/30/2026","Plan: 000000-01",
  "Employee Employer Total","Balance as of June 30, 2026 $90,000.00 $10,000.00 $100,000.00","Payroll Contributions 5,000.00 1,000.00 6,000.00",
  "Balance as of September 30, 2026 $97,000.00 $11,500.00 $108,500.00",

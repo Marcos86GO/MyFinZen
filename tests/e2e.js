@@ -260,6 +260,25 @@ let ANTH=0; // peticiones a la API de Claude (WhoseBill? no debe hacer ninguna)
   ok(await pg.evaluate(()=>{ const c=[...document.querySelectorAll('[data-help="holdings"]')].map(b=>b.closest('.card')).find(c=>/Empower/.test(c.innerText)); return c&&/Fondos/.test(c.innerText)&&/Bonos/.test(c.innerText)&&/cambiar de fondo no paga impuestos/.test(c.innerText)&&!/tax-loss/.test(c.innerText); }),'Inversiones muestra la distribución del 401(k)');
   // Aportaciones leídas del extracto y estimación de la jubilación
   ok(await pg.evaluate(()=>{ const a=S.accounts.find(x=>x.kind==='retirement'&&x.institution==='Empower'); const c=a&&a.contrib401; return c&&c.employee===5000&&c.employer===1000&&c.total===6000&&c.months===3; }),'aportaciones del 401(k) leídas del extracto (tú, empresa y meses)');
+  // M1 de inversión (extracto en PDF): el saldo es el valor total (no el "Closing balance" del efectivo), las posiciones
+  // salen de la tabla partida entre páginas con su nombre y coste, y todo cuadra. Se prueba aparte y se deja S como estaba.
+  { const bak=await pg.evaluate(()=>JSON.stringify(S));
+    await pg.goto(U+'#importar'); await pg.waitForTimeout(300);
+    const imp=async()=>{ await pg.setInputFiles('#fAll',fx('m1_invest.pdf')); await pg.waitForFunction(()=>BATCH&&!BATCH.running&&BATCH.res.length===1,null,{timeout:30000}); await pg.waitForTimeout(150);
+      return pg.evaluate(()=>{ const r=BATCH.res[0], a=r.acc&&acc(r.acc), H=(a&&a.holdings&&a.holdings.rows)||[], sn=a&&lastSnap(a.id);
+        return {st:r.status,kind:a&&a.kind,last4:a&&a.last4,bal:sn&&sn.value,date:sn&&sn.date,syms:H.map(x=>x.sym+':'+x.qty+':'+x.cost+':'+x.value+':'+x.gain).join('|'),names:H.map(x=>x.name).join('|'),
+          cls:H.map(x=>assetClass(x)).join('|'),hdate:a&&a.holdings&&a.holdings.date,contrib:a&&a.contributed,check:!!(r.check&&r.check.ok),txs:S.tx.filter(t=>t.acc===r.acc).length,
+          detail:document.querySelector('#batchOut').innerText,imps:S.imports.length,snaps:S.snapshots.filter(x=>x.acc===r.acc).length}; }); };
+    const m=await imp();
+    ok(m.st==='ok'&&m.kind==='brokerage'&&m.last4==='5150'&&m.bal===8010&&m.date==='2026-10-31'&&m.check&&m.txs===0,'M1 de inversión: valor total de la cuenta y comprobado contra el extracto ('+JSON.stringify({st:m.st,bal:m.bal,date:m.date,check:m.check})+')');
+    ok(m.syms==='VOO:10:5000:6000:1000|SMPL:20:1100:1000:-100|AAPL:5:600:1000:400'&&m.names==='VANGUARD INDEX FDS S&P 500 ETF SHS|EXAMPLE ETF TR US SML CP VALU|APPLE INC COM'&&m.hdate==='2026-10-31'&&m.contrib===6700,'M1 de inversión: posiciones de las dos páginas con su nombre y coste; el coste pasa a "aportado" ('+m.syms+' · '+m.contrib+')');
+    ok(m.cls==='EE. UU. grandes|EE. UU. pequeñas|Acciones individuales'&&/3 posiciones/.test(m.detail)&&/cuadra con el extracto/.test(m.detail),'M1 de inversión: tipo de activo también por el nombre abreviado del bróker ('+m.cls+')');
+    // Importado antes con el lector antiguo (solo el efectivo): al subirlo otra vez se vuelve a leer y reemplaza la importación
+    await pg.evaluate(()=>{ const r=BATCH.res[0], e=S.imports.find(x=>x.name==='m1_invest.pdf'); e.fp='pdf|m1 finance|5150|brokerage|2026-10-31|0.01|'; upsertSnap(r.acc,'2026-10-31',0.01); save(); });
+    const m2=await imp();
+    ok(m2.st==='ok'&&m2.bal===8010&&m2.imps===m.imps&&m2.snaps===m.snaps&&/ahora se lee mejor/.test(m2.detail),'un extracto ya importado que ahora se lee mejor se vuelve a importar solo, sin duplicar ('+m2.st+' · '+m2.bal+')');
+    const m3=await imp(); ok(m3.st==='skip'&&m3.imps===m.imps,'el mismo extracto, leído igual, se salta');
+    await pg.evaluate(b=>{ S=JSON.parse(b); save(); },bak); await pg.goto(U+'#inversiones'); await pg.waitForTimeout(300); }
   await pg.click('.tabs-inline a[href="#jubilacion"]'); await pg.waitForTimeout(300);
   ok(await pg.evaluate(()=>location.hash==='#jubilacion'&&document.querySelector('nav a.on').getAttribute('href')==='#inversiones'&&/Pon tu año de nacimiento/.test(document.querySelector('#rOut').innerText)),'pestaña Jubilación pide el año de nacimiento');
   await pg.fill('#rBy','1986'); await pg.waitForTimeout(150);

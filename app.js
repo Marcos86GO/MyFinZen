@@ -1083,7 +1083,7 @@ VIEWS.inversiones=(el)=>{
    <div class="card list">${inv.map(a=>{const s=lastSnap(a.id);return `<button class="lrow" data-acc="${esc(a.id)}">${accAv(a)}<span class="lm"><b>${esc(a.last4?a.name.replace(/\s*···\d{4}$/,''):a.name)}</b><span>${KINDS[a.kind].label}${a.institution?' · '+esc(a.institution):''}</span></span><span class="lr"><b>${s?fmt(s.value):'—'}</b><span>${s?dLabel(s.date):L('sin saldo','no balance')}</span></span>${ic('right','chev')}</button>`}).join('')}</div>`;
   const noF=inv.filter(a=>a.kind==='retirement'&&!(a.holdings&&a.holdings.rows&&a.holdings.rows.length));
   el.insertAdjacentHTML('beforeend',inv.map(holdingsHTML).join('')+noF.map(a=>`<div class="card" style="margin-top:12px">${helpBtn('retire_nofunds')}<h2>${L('Fondos','Funds')} · ${esc(a.name)}</h2><p class="sub">${L('Todavía no hay fondos guardados para esta cuenta. Importa su último extracto trimestral en PDF (o vuelve a importarlo si lo hiciste antes de esta versión) y verás aquí su distribución.','There are no funds saved for this account yet. Import its latest quarterly PDF statement (or import it again if you did it before this version) and you\'ll see its breakdown here.')}</p><button class="pri" data-impf="${esc(a.id)}">${ic('upload')}${L('Importar extracto','Import statement')}</button></div>`).join('')
-    +(inv.some(a=>a.kind==='retirement')?`<div class="card" style="margin-top:12px"><div class="row"><div><h2 style="margin:0">${L('¿Cómo quedaría tu jubilación?','How would your retirement look?')}</h2><p class="muted" style="margin:2px 0 0">${L('Estimación según la edad a la que te jubiles y recomendaciones para tu 401(k).','Estimate by the age you retire at and recommendations for your 401(k).')}</p></div><a class="btn pri" href="#jubilacion">${L('Ver estimación','See estimate')}</a></div></div>`:'')+`<input type="file" id="fInvF" accept="${PICK_ACCEPT}" hidden>`+`<p class="muted" style="margin-top:10px">${L('Para ver las posiciones, sube en <a href="#importar">Cuentas → Importar</a> el CSV de Holdings de M1 o el extracto trimestral de tu 401(k).','To see your positions, upload the M1 Holdings CSV or your 401(k) quarterly statement in <a href="#importar">Accounts → Import</a>.')}</p>`);
+    +(inv.some(a=>a.kind==='retirement')?`<div class="card" style="margin-top:12px"><div class="row"><div><h2 style="margin:0">${L('¿Cómo quedaría tu jubilación?','How would your retirement look?')}</h2><p class="muted" style="margin:2px 0 0">${L('Estimación según la edad a la que te jubiles y recomendaciones para tu 401(k).','Estimate by the age you retire at and recommendations for your 401(k).')}</p></div><a class="btn pri" href="#jubilacion">${L('Ver estimación','See estimate')}</a></div></div>`:'')+`<input type="file" id="fInvF" accept="${PICK_ACCEPT}" hidden>`+`<p class="muted" style="margin-top:10px">${L('Para ver las posiciones, sube en <a href="#importar">Cuentas → Importar</a> el extracto en PDF o el CSV de Holdings de M1, o el extracto trimestral de tu 401(k).','To see your positions, upload the M1 PDF statement or Holdings CSV, or your 401(k) quarterly statement, in <a href="#importar">Accounts → Import</a>.')}</p>`);
   lineChart($('#cInv'),{labels:months.map(ymLabel),series:inv.map((a,i)=>({name:a.name,color:pal[i%8],values:months.map(m=>balanceOf(a,monthEnd(m)))}))});
   el.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>accountSheet(b.dataset.acc));
   el.querySelectorAll('[data-impf]').forEach(b=>b.onclick=()=>{ const f=$('#fInvF'); f.dataset.target=b.dataset.impf; f.click(); });
@@ -1217,7 +1217,7 @@ function newsRows(st){ const D=NEWS.data; if(!D) return {rows:[],extra:''};
   const hide=new Set(st.newsHide), q=NEWS.q.trim().toLowerCase(); const tab=st.newsTab; const R=new Map((D.regions||[]).map(r=>[r.id,r]));
   let rows=[], extra='';
   if(tab==='cartera'){
-    const pos=myPositions(); if(!pos.length) return {rows:[],extra:'',empty:L('Sube el CSV de Holdings de M1 en <a href="#importar">Cuentas → Importar</a> y aquí verás las noticias de cada una de tus posiciones.','Upload the M1 Holdings CSV in <a href="#importar">Accounts → Import</a> and you\'ll see news for each of your positions here.')};
+    const pos=myPositions(); if(!pos.length) return {rows:[],extra:'',empty:L('Sube el extracto en PDF o el CSV de Holdings de M1 en <a href="#importar">Cuentas → Importar</a> y aquí verás las noticias de cada una de tus posiciones.','Upload the M1 PDF statement or Holdings CSV in <a href="#importar">Accounts → Import</a> and you\'ll see news for each of your positions here.')};
     const M=newsMatcher(pos,D.universe); const cnt={};
     D.items.forEach(it=>{ const hits=M.filter(m=>(it.k||[]).includes(m.s)||m.rx.some(r=>r.test(it.t))).map(m=>m.s); if(hits.length){ hits.forEach(h=>cnt[h]=(cnt[h]||0)+1); rows.push(Object.assign({},it,{mine:hits})); } });
     if(NEWS.tk!=='all'&&!pos.some(p=>p.s===NEWS.tk)) NEWS.tk='all';
@@ -1687,8 +1687,41 @@ function readBofA(T){
   const btx=parseTxLines(T,date), beg=num(grab(T,new RegExp('Beginning balance on\\s+'+MON_RE+'\\s*\\$?\\s*(-?[\\d,]+\\.\\d{2})','i')));
   return knownStmt({institution:'Bank of America',kind:'cash',product:((H.match(/^\s*Your\s+(?:Bank of America\s+)?([A-Za-z][^\n]{2,45})$/m)||[])[1]||'').replace(/[®™]/g,'').trim(),
     last4:l4of(an),date,balance:num(eb[2]),balLabel:'Ending balance',tx:btx,check:txCheck(btx,r2(num(eb[2])-beg))}); }
+/* M1 de inversión (Individual, Joint, Roth/Traditional IRA, Custodial…): el "Closing balance" del resumen de actividad
+   es solo el efectivo, así que el saldo es el "Total portfolio" del periodo actual (efectivo + acciones). Las posiciones
+   salen de la tabla "Total portfolio" (símbolo, cantidad, precio, valor, coste y ganancia; puede seguir en otra página)
+   y el nombre de cada valor, de "Financial instrument information". Comprueba que las posiciones suman la línea "Total"
+   y que esta más el efectivo es el saldo. Las compras, ventas y dividendos no van a Movimientos (no son gastos). */
+function readM1Invest(T,sp,an){
+  const mv=s=>{ if(!s||/^-+$/.test(s)) return NaN; const v=num(String(s).replace(/\$/g,'')); return /\(/.test(s)?-Math.abs(v):v; };
+  const row2=re=>{ const m=T.match(re); return m?{prev:mv(m[1]),cur:mv(m[2])}:null; };
+  const tp=row2(/\bTotal portfolio\s+(\$?\(?-?[\d,]+\.\d{2}\)?)\s+(\$?\(?-?[\d,]+\.\d{2}\)?)/im), cash=row2(/\bCash\s+(\$?\(?-?[\d,]+\.\d{2}\)?)\s+(\$?\(?-?[\d,]+\.\d{2}\)?)/im);
+  let bal=tp?tp.cur:NaN; if(isNaN(bal)) bal=num(grab(T,/\$([\d,]+\.\d{2})\s*\/\s*-?\$?\(?[\d,]+\.\d{2}/));
+  const lines=T.split('\n').map(l=>l.trim()); const SYM='([A-Z][A-Z0-9.\\/-]{0,9})', MNY='(\\$?\\(?-?[\\d,]+\\.\\d{2,4}\\)?|--?)';
+  const rowRe=new RegExp('^'+SYM+'\\s+(-?[\\d,]*\\.?\\d+)\\s+'+MNY+'\\s+'+MNY+'\\s+'+MNY+'\\s+'+MNY+'$'), names={}, rows=[]; let sec='', total=null;
+  for(const l of lines){
+    if(/^Symbol\s+Quantity\s+Price\s+Market value/i.test(l)){ sec='pos'; continue; }
+    if(/^Symbol\s+Share class\s+Description/i.test(l)){ sec='names'; continue; }
+    if(/^(Financial instrument information|Terms and conditions|Activity|Lending activity)\b/i.test(l)&&sec==='pos') sec='';
+    if(/^Terms and conditions/i.test(l)) sec='';
+    if(sec==='pos'){ const t=l.match(/^Total\s+(\$?\(?-?[\d,]+\.\d{2}\)?)/i); if(t){ total=mv(t[1]); sec=''; continue; }
+      const m=l.match(rowRe); if(!m) continue; const qty=num(m[2]), value=mv(m[4]), cost=mv(m[5]), gain=mv(m[6]); if(isNaN(value)) continue;
+      rows.push({sym:m[1],name:'',qty,avg:!isNaN(cost)&&qty?r2(cost/qty):NaN,cost:isNaN(cost)?null:r2(cost),value:r2(value),gain:isNaN(gain)?(isNaN(cost)?null:r2(value-cost)):r2(gain)}); }
+    else if(sec==='names'){ const m=l.match(new RegExp('^'+SYM+'\\s+(?:Class\\s+\\S+|-+)\\s+(.+?)(?:\\s+[A-Z]{3,5})?$')); if(m) names[m[1]]=m[2].trim().slice(0,120); }
+  }
+  rows.forEach(x=>{ x.name=names[x.sym]||''; });
+  const sum=r2(rows.reduce((s,x)=>s+x.value,0)), c=cash&&!isNaN(cash.cur)?cash.cur:0;
+  const funds=rows.length?{rows,total,sum,ok:total!=null&&Math.abs(sum-total)<0.02,cost:true}:null;
+  if(isNaN(bal)&&funds&&funds.ok) bal=r2(sum+c); if(isNaN(bal)) return null;
+  const prod=(grab(T,/Account:\s*(M1 [^\n]{2,50})/i)||'').trim().replace(/^M1\s*/,'').replace(/\s+Account$/i,'');
+  const kind=/\b(IRA|Roth|SEP|401)/i.test(prod)?'retirement':/custodial|UTMA|UGMA/i.test(prod)?'kids':'brokerage';
+  const o=knownStmt({institution:'M1 Finance',kind,product:prod,last4:l4of(an),date:parseDate(sp[2]),balance:bal,balLabel:'Total portfolio',funds,tx:[]});
+  if(funds) o.check={ok:funds.ok&&Math.abs(r2(sum+c)-bal)<0.02,diff:r2(sum+c-bal),what:'funds'};
+  return o; }
 function readM1(T){
   if(!/M1 Finance|M1: The Finance Super App|M1 Cash Account|M1 Invest/i.test(T)) return null;
+  { const sp=T.match(/Statement period:\s*(\d{1,2}\/\d{1,2}\/\d{4})\s*to\s*(\d{1,2}\/\d{1,2}\/\d{4})/i), an=grab(T,/Account number:\s*[X*•x]*\s*(\d{4,})/i);
+    if(sp&&an&&!/Account:\s*M1 Cash/i.test(T)&&(/Account breakdown/i.test(T)||/\bTotal portfolio\s+\$/i.test(T)||/Symbol\s+Quantity\s+Price\s+Market value/i.test(T))){ const o=readM1Invest(T,sp,an); if(o) return o; } }
   const sp=T.match(/Statement period:\s*(\d{1,2}\/\d{1,2}\/\d{4})\s*to\s*(\d{1,2}\/\d{1,2}\/\d{4})/i), an=grab(T,/Account number:\s*[X*•x]*\s*(\d{4,})/i);
   const bal=num(grab(T,/Closing balance\s*\$?\s*([\d,]+\.\d{2})/i)); if(!sp||!an||isNaN(bal)) return null;
   const prod=(grab(T,/Account:\s*(M1 [^\n]{2,40})/i)||'').trim(); const date=parseDate(sp[2]); const tx=[];
@@ -1930,9 +1963,9 @@ function renderGenericPDF(r,name,text){
    ${r.cands.length?`<div style="margin-bottom:6px">${r.cands.slice(0,5).map((c,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:5px 0"><input type="radio" name="cand" value="${c.v}" style="width:auto;margin-top:3px" ${i===0?'checked':''}><span><b>${fmt(c.v,2)}</b> <span class="muted">${esc(c.line)}</span></span></label>`).join('')}</div>`:`<p class="muted">${L('No encontré el saldo automáticamente.','I couldn\'t find the balance automatically.')}</p>`}
    <div class="row"><label class="f">${L('Saldo','Balance')}${r.kind==='credit'?L(' (lo que debes)',' (what you owe)'):''}<input id="gV" value="${r.cands[0]?r.cands[0].v:''}"></label><label class="f">${L('Fecha','Date')}<input type="date" id="gD" value="${r.date||today()}"></label><label class="f">${L('Aportado este periodo (inversión)','Contributed this period (investments)')}<input id="gC" inputmode="decimal" value="${r.contrib??''}"></label></div>
    ${r.check?(r.check.ok?`<div class="alert good"><span class="ic">✓</span><div>${L('Lo leído cuadra con el propio extracto (saldos y movimientos).','What was read matches the statement itself (balances and transactions).')}</div></div>`:`<div class="alert warn"><span class="ic">!</span><div>${L(`<b>No cuadra:</b> los movimientos leídos difieren en ${fmt(r.check.diff,2)} de lo que dice el extracto. Revísalos o prueba "Leer con Claude".`,`<b>Doesn't match:</b> the transactions read differ by ${fmt(r.check.diff,2)} from what the statement says. Review them or try "Read with Claude".`)}</div></div>`):''}
-   ${r.funds&&r.funds.rows.length?`<h3 class="sec" style="margin-top:8px">${L('Fondos','Funds')} (${r.funds.rows.length})</h3><div class="tbl"><table><tbody>${r.funds.rows.map(f=>`<tr><td>${esc(f.name)}<div class="muted">${esc(f.cls||'')}</div></td><td class="n">${fmt(f.value,2)}</td></tr>`).join('')}</tbody></table></div>${r.funds.ok?`<p class="muted pos">✓ ${L('La suma de los fondos coincide con el total del extracto.','The funds add up to the statement total.')}</p>`:''}`:''}
+   ${r.funds&&r.funds.rows.length?(F=>`<h3 class="sec" style="margin-top:8px">${F?L('Fondos','Funds'):L('Posiciones','Positions')} (${r.funds.rows.length})</h3><div class="tbl" style="max-height:280px;overflow:auto"><table><tbody>${r.funds.rows.map(f=>`<tr><td>${f.fund?esc(f.name):`<b>${esc(f.sym)}</b>`}<div class="muted">${esc(f.fund?f.cls||'':f.name||'')}</div></td><td class="n">${fmt(f.value,2)}${f.gain!=null&&!f.fund?`<div class="muted ${f.gain>=0?'pos':'neg'}">${fmt(f.gain,2)}</div>`:''}</td></tr>`).join('')}</tbody></table></div>${r.funds.ok?`<p class="muted pos">✓ ${F?L('La suma de los fondos coincide con el total del extracto.','The funds add up to the statement total.'):L('Las posiciones suman el total del extracto.','The positions add up to the statement total.')}</p>`:''}`)(r.funds.rows.some(f=>f.fund)):''}
    <h3 class="sec" style="margin-top:8px">${L('Movimientos','Transactions')} (${tx.length})</h3>
-   ${tx.length?`<label class="f" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gTx" checked style="width:auto"> ${L('Importar estos movimientos a "Movimientos"','Import these transactions into "Transactions"')}</label><div class="tbl" style="max-height:260px;overflow:auto"><table><tbody>${tx.slice(0,200).map(t=>`<tr><td style="white-space:nowrap">${t.date}</td><td>${esc(t.desc)}</td><td>${esc(catL(categorize(t.desc,t.amount)||otherCat(t.amount)))}</td><td class="n ${t.amount>=0?'pos':''}">${fmt(t.amount,2)}</td></tr>`).join('')}</tbody></table></div><label class="f" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="gFlip" style="width:auto"> ${L('Invertir signo de todos','Flip the sign of all')}</label>`:`<p class="muted">${L('No encontré movimientos con formato reconocible. Prueba "Leer con Claude" o importa el CSV del banco.','I found no transactions in a recognizable format. Try "Read with Claude" or import the bank CSV.')}</p>`}
+   ${tx.length?`<label class="f" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gTx" checked style="width:auto"> ${L('Importar estos movimientos a "Movimientos"','Import these transactions into "Transactions"')}</label><div class="tbl" style="max-height:260px;overflow:auto"><table><tbody>${tx.slice(0,200).map(t=>`<tr><td style="white-space:nowrap">${t.date}</td><td>${esc(t.desc)}</td><td>${esc(catL(categorize(t.desc,t.amount)||otherCat(t.amount)))}</td><td class="n ${t.amount>=0?'pos':''}">${fmt(t.amount,2)}</td></tr>`).join('')}</tbody></table></div><label class="f" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="gFlip" style="width:auto"> ${L('Invertir signo de todos','Flip the sign of all')}</label>`:r.known&&r.funds&&r.funds.rows.length?`<p class="muted">${L('Las compras, ventas y dividendos de una cuenta de inversión no se importan como movimientos: no son gastos ni ingresos de tu día a día.','Buys, sells and dividends in an investment account are not imported as transactions: they are not everyday spending or income.')}</p>`:`<p class="muted">${L('No encontré movimientos con formato reconocible. Prueba "Leer con Claude" o importa el CSV del banco.','I found no transactions in a recognizable format. Try "Read with Claude" or import the bank CSV.')}</p>`}
    <div class="row" style="margin-top:10px"><button id="gCancel">${L('Cancelar','Cancel')}</button><button id="gAI">${L('Leer con Claude','Read with Claude')}</button><button class="pri" id="gOk">${L('Guardar','Save')}</button></div>
    <div id="gAIout"></div>
    <details style="margin-top:10px"><summary>${L('Ver el texto leído del PDF','See the text read from the PDF')}</summary><pre>${esc(text.slice(0,5000))}</pre></details></div>`;
@@ -2086,11 +2119,17 @@ async function autoPDF(file){
   if(r.last4&&!a.last4) a.last4=r.last4;
   if(useBal) upsertSnap(a.id,r.date,bal); const res=txOk?importTxInto(a.id,r.tx,'pdf',{end:r.dateFound?r.date:null}):{added:0,dup:0}; learnKey(a,key);
   const nf=saveFunds(a,r); regImport({acc:a.id,kind:'pdf',date:r.dateFound?r.date:null});
-  return {status:'ok',kind:'pdf',acc:a.id,bal:useBal?bal:null,date:useBal?r.date:null,added:res.added,dup:res.dup,repl:(res.repl||0)+(res.gone||0),created,funds:nf,check:r.check}; }
+  return {status:'ok',kind:'pdf',acc:a.id,bal:useBal?bal:null,date:useBal?r.date:null,added:res.added,dup:res.dup,repl:(res.repl||0)+(res.gone||0),created,funds:nf,pos:!!(nf&&!r.funds.rows.some(f=>f.fund)),check:r.check}; }
 // Fondos del plan (401(k), IRA…): se guardan como posiciones de la cuenta para ver su distribución
 function saveFunds(a,r){ if(r.contrib&&a.kind==='retirement'&&r.dateFound&&!(a.contrib401&&a.contrib401.date>r.date)) a.contrib401=Object.assign({date:r.date},r.contrib);
   const F=r.funds; if(!F||!F.rows.length||!['retirement','brokerage','kids'].includes(a.kind)||!r.dateFound) return 0;
-  const cur=a.holdings&&a.holdings.date; if(cur&&cur>r.date) return 0; saveHoldings(a.id,F.rows,r.date,false,false); return F.rows.length; }
+  const cur=a.holdings&&a.holdings.date; if(cur&&cur>r.date) return 0;
+  // Bróker con coste por posición (M1): el coste pasa a ser el "total aportado" si no lo has escrito tú
+  // (vacío, o igual al coste de las posiciones anteriores, que es lo que puso la app)
+  const cost=F.cost&&F.rows.every(x=>x.cost!=null)?r2(F.rows.reduce((s,x)=>s+x.cost,0)):null, prevCost=a.holdings&&a.holdings.rows?r2(a.holdings.rows.reduce((s,x)=>s+(x.cost||0),0)):null;
+  saveHoldings(a.id,F.rows,r.date,false,false);
+  if(cost&&(!a.contributed||(prevCost!=null&&Math.abs(a.contributed-prevCost)<0.02))) a.contributed=cost;
+  return F.rows.length; }
 
 // Cuenta nueva a partir de un extracto reconocido (lote). El nombre lleva entidad, producto y últimos 4 dígitos.
 const INST_SHORT={'Bank of America':'BofA','M1 Finance':'M1','American Express':'Amex'};
@@ -2110,9 +2149,13 @@ function fpPDF(r){ const tx=fpTx(r.tx), bal=r.cands&&r.cands.length?r.cands[0].v
 function fpHold(H){ return 'hold|'+fpOf(H.length,r2(H.reduce((s,x)=>s+x.value,0)),H.map(x=>x.sym).sort().join(',')); }
 function fpTax(type,year,payer,fields){ return 'tax|'+fpOf(type,year,payer)+'|'+Object.keys(fields).sort().map(k=>k+':'+r2(fields[k])).join(','); }
 function findImport(hash,fp){ const L_=S.imports||[]; return (hash&&L_.find(e=>e.hash===hash))||(fp&&L_.find(e=>e.fp===fp))||null; }
-function startImport(name,hash,force){ IMP_CTX={id:uid(),name,hash:hash||'',fp:'',force:!!force,prev:hash?findImport(hash,null):null}; return IMP_CTX; }
+function startImport(name,hash,force){ const prev=hash?findImport(hash,null):null; IMP_CTX={id:uid(),name,hash:hash||'',fp:'',force:!!force,prev,byHash:!!prev}; return IMP_CTX; }
 // Comprueba la huella del contenido. Lote: devuelve un resultado "ya importado" (o null). Revisión: solo la anota.
-function dupCheck(fp){ const C=IMP_CTX; if(!C) return null; C.fp=fp||''; if(!C.prev&&fp) C.prev=findImport(null,fp); if(C.prev&&!C.force) return {status:'skip',dupOf:C.prev.id,msg:dupMsg(C.prev)}; return null; }
+// Si el mismo archivo ya se importó pero ahora se lee distinto (la app aprendió a leer mejor ese formato), se vuelve a
+// importar reemplazando la importación anterior, sin que haga falta pulsar "Importar de nuevo".
+function dupCheck(fp){ const C=IMP_CTX; if(!C) return null; C.fp=fp||'';
+  if(C.prev&&!C.force&&C.byHash&&fp&&C.prev.fp&&fp!==C.prev.fp){ C.force=true; C.reread=true; }
+  if(!C.prev&&fp) C.prev=findImport(null,fp); if(C.prev&&!C.force) return {status:'skip',dupOf:C.prev.id,msg:dupMsg(C.prev)}; return null; }
 function dupMsg(e){ return L(`Ya importado el ${dLabel(e.added)}${e.name?` (${e.name})`:''}${e.acc&&acc(e.acc)?` en ${acc(e.acc).name}`:''}: no se ha vuelto a sumar nada.`,`Already imported on ${dLabel(e.added)}${e.name?` (${e.name})`:''}${e.acc&&acc(e.acc)?` into ${acc(e.acc).name}`:''}: nothing was added again.`); }
 function dupBanner(){ const e=IMP_CTX&&IMP_CTX.prev; return e?`<div class="alert warn"><span class="ic">!</span><div>${L(`<b>Este extracto ya se importó el ${dLabel(e.added)}</b>${e.name?` (${esc(e.name)})`:''}. Si lo guardas otra vez, reemplaza la importación anterior: no se duplican movimientos, saldos, documentos fiscales ni aportaciones.`,`<b>This statement was already imported on ${dLabel(e.added)}</b>${e.name?` (${esc(e.name)})`:''}. Saving it again replaces the previous import: transactions, balances, tax documents and contributions are not duplicated.`)}</div></div>`:''; }
 function regImport(o){ const C=IMP_CTX; if(!C) return; const prev=C.prev;
@@ -2124,8 +2167,10 @@ function regImport(o){ const C=IMP_CTX; if(!C) return; const prev=C.prev;
   C.prev=null; }
 let BATCH=null;
 async function importOne(f,force){ const h=await fileHash(f); startImport(f.name,h,force);
-  if(IMP_CTX.prev&&!force){ const r={status:'skip',dupOf:IMP_CTX.prev.id,msg:dupMsg(IMP_CTX.prev)}; IMP_CTX=null; return r; }
-  try{ return isPdfFile(f)?await autoPDF(f):await autoCSV(f); } finally{ IMP_CTX=null; } }
+  if(IMP_CTX.prev&&!force&&!IMP_CTX.prev.fp){ const r={status:'skip',dupOf:IMP_CTX.prev.id,msg:dupMsg(IMP_CTX.prev)}; IMP_CTX=null; return r; }
+  const C=IMP_CTX; try{ const r=isPdfFile(f)?await autoPDF(f):await autoCSV(f);
+    if(C.reread&&r&&r.status==='ok') r.msg=[r.msg,L('Ya estaba importado, pero ahora se lee mejor: reemplaza la importación anterior.','It was already imported, but it is now read better: it replaces the previous import.')].filter(Boolean).join(' · ');
+    return r; } finally{ IMP_CTX=null; } }
 async function importBatch(files,opt={}){
   const list=[...files].filter(f=>isPdfFile(f)||/\.(csv|txt)$/i.test(f.name)||/csv|text\/plain|vnd\.ms-excel/.test(f.type));
   const box=$('#batchOut'); if(!box) return; if(!list.length){ toast(L('Elige archivos PDF o CSV','Choose PDF or CSV files')); return; }
@@ -2147,7 +2192,7 @@ function renderBatch(){
   const detail=r=>{ const parts=[]; if(r.created) parts.push(`<b>${L('cuenta nueva','new account')}</b>`); if(r.kind) parts.push(KL[r.kind]||r.kind); if(r.acc&&acc(r.acc)) parts.push(esc(acc(r.acc).name));
     if(r.added!=null) parts.push(L(`${r.added} movimientos nuevos${r.dup?` (${r.dup} ya estaban)`:''}`,`${r.added} new transactions${r.dup?` (${r.dup} already there)`:''}`)+(r.repl?L(` · ${r.repl} de la actividad reciente sustituidos por el extracto`,` · ${r.repl} from recent activity replaced by the statement`):''));
     if(r.bal!=null) parts.push(`${L('saldo','balance')} ${fmt(r.bal,2)}${r.date?' · '+dLabel(r.date):''}`); if(r.flip) parts.push(L('signo invertido (tarjeta)','sign flipped (card)'));
-    if(r.funds) parts.push(L(`${r.funds} fondos`,`${r.funds} funds`));
+    if(r.funds) parts.push(r.pos?L(`${r.funds} posiciones`,`${r.funds} positions`):L(`${r.funds} fondos`,`${r.funds} funds`));
     if(r.check) parts.push(r.check.ok?`<span class="pos">✓ ${L('cuadra con el extracto','matches the statement')}</span>`:`<b class="neg">⚠ ${L('no cuadra con el extracto','doesn\'t match the statement')} (${L('diferencia','difference')} ${fmt(r.check.diff,2)})</b>`);
     if(r.msg) parts.push(esc(r.msg)); return parts.join(' · '); };
   const R=BATCH.rec; const nIss=R?R.issues.filter(i=>i.lvl!=='info').length:0;
@@ -2191,19 +2236,25 @@ function renderHoldingsPreview(fileName,rows){
 const ASSET_CLASS={VOO:'EE. UU. grandes',IVV:'EE. UU. grandes',SPY:'EE. UU. grandes',VTI:'EE. UU. total',ITOT:'EE. UU. total',QQQ:'EE. UU. tecnología',QQQM:'EE. UU. tecnología',VOOG:'EE. UU. crecimiento',VUG:'EE. UU. crecimiento',SCHD:'EE. UU. dividendos',VYM:'EE. UU. dividendos',VXUS:'Internacional',VEA:'Internacional',VWO:'Emergentes',IXUS:'Internacional',AVUV:'EE. UU. pequeñas',VB:'EE. UU. pequeñas',IJR:'EE. UU. pequeñas',SMH:'EE. UU. tecnología',SOXX:'EE. UU. tecnología',ARKK:'EE. UU. tecnología',PDBC:'Materias primas',COMT:'Materias primas',DBC:'Materias primas',GLD:'Oro',IAU:'Oro',BND:'Bonos',AGG:'Bonos',BNDX:'Bonos',VGIT:'Bonos',SGOV:'Liquidez',BIL:'Liquidez',ESGV:'EE. UU. ESG',ESGU:'EE. UU. ESG',VSGX:'Internacional ESG',ESGD:'Internacional ESG'};
 const AC_EN={'EE. UU. grandes':'US large cap','EE. UU. total':'US total market','EE. UU. tecnología':'US technology','EE. UU. crecimiento':'US growth','EE. UU. dividendos':'US dividends','Internacional':'International','Emergentes':'Emerging markets','EE. UU. pequeñas':'US small cap','Materias primas':'Commodities','Oro':'Gold','Bonos':'Bonds','Liquidez':'Cash','EE. UU. ESG':'US ESG','Internacional ESG':'International ESG','Otros fondos':'Other funds','EE. UU. medianas':'US mid cap','Fecha objetivo':'Target date','Inmobiliario':'Real estate','Acciones individuales':'Individual stocks'};
 const acL=k=>LANG==='en'&&AC_EN[k]?AC_EN[k]:k;
+// Tipo de activo por el nombre del fondo. Entiende también las abreviaturas de los brókers (M1: "ETF TR NUVEEN ESG
+// LRGCP", "FD TR NASDAQ 100", "GSCI CMDTY", "SML CP"…).
 function fundClass(s){ s=String(s||'');
   if(/target|retirement 20\d\d|lifecycle|freedom 20\d\d|lifepath/i.test(s)) return 'Fecha objetivo';
   if(/stable value|money market|cash|treasury money|government money/i.test(s)) return 'Liquidez';
+  if(/commodit|cmdty|\bgsci\b|optimum yield/i.test(s)) return 'Materias primas';
+  if(/\bgold\b/i.test(s)) return 'Oro';
   if(/bond|fixed income|income fund|aggregate|treasur|TIPS|total return/i.test(s)) return 'Bonos';
-  if(/emerging/i.test(s)) return 'Emergentes';
-  if(/international|intl|developed|global|world|foreign|ex[- ]u\.?s|europe|pacific/i.test(s)) return 'Internacional';
-  if(/small/i.test(s)) return 'EE. UU. pequeñas';
-  if(/\bmid\b|mid-?cap/i.test(s)) return 'EE. UU. medianas';
+  if(/emerging|\bemrgn?\b|\bemrg\b/i.test(s)) return 'Emergentes';
+  if(/international|intl|\bgl\b|developed|global|world|foreign|ex[- ]u\.?s|europe|pacific/i.test(s)) return 'Internacional';
+  if(/small|\bsml\s?cp\b|\bsmlcp\b|\bsmcp\b/i.test(s)) return 'EE. UU. pequeñas';
+  if(/\bmid\b|mid-?cap|\bmid(cp|vl|gr)\b/i.test(s)) return 'EE. UU. medianas';
   if(/real estate|REIT/i.test(s)) return 'Inmobiliario';
-  if(/large|500|S&P|total stock|total market|equity|growth|value|blue chip|index/i.test(s)) return 'EE. UU. grandes';
+  if(/semiconduct|technolog|nasdaq[- ]?100/i.test(s)) return 'EE. UU. tecnología';
+  if(/dividend/i.test(s)) return 'EE. UU. dividendos';
+  if(/large|500|S&P|total stock|total market|equity|growth|value|blue chip|index|\blrg(cp|vl|gr)?\b|dow jones|\bgrth\b|\bidx\b/i.test(s)) return 'EE. UU. grandes';
   return null; }
 function assetClass(x){ if(ASSET_CLASS[x.sym]) return ASSET_CLASS[x.sym]; if(x.fund) return fundClass(x.cls)||fundClass(x.name)||'Otros fondos';
-  if(/\b(ETF|Fund|Trust)\b/i.test(x.name)) return fundClass(x.name)||'Otros fondos'; return 'Acciones individuales'; }
+  if(/\b(ETF|ETC|ETN|Fund|FDS?|Trust|TR|SPDR|iShares)\b/i.test(x.name)) return fundClass(x.name)||'Otros fondos'; return 'Acciones individuales'; }
 function holdingsHTML(a){
   const H=(a.holdings&&a.holdings.rows)||[]; if(!H.length) return '';
   const total=H.reduce((s,x)=>s+x.value,0), cost=H.reduce((s,x)=>s+(x.cost||0),0);
