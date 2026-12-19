@@ -279,6 +279,41 @@ let ANTH=0; // peticiones a la API de Claude (WhoseBill? no debe hacer ninguna)
     ok(m2.st==='ok'&&m2.bal===8010&&m2.imps===m.imps&&m2.snaps===m.snaps&&/ahora se lee mejor/.test(m2.detail),'un extracto ya importado que ahora se lee mejor se vuelve a importar solo, sin duplicar ('+m2.st+' · '+m2.bal+')');
     const m3=await imp(); ok(m3.st==='skip'&&m3.imps===m.imps,'el mismo extracto, leído igual, se salta');
     await pg.evaluate(b=>{ S=JSON.parse(b); save(); },bak); await pg.goto(U+'#inversiones'); await pg.waitForTimeout(300); }
+  // Limpieza de documentos del dispositivo. La carpeta (Descargas) se simula con el almacenamiento privado del origen
+  // (OPFS), que admite los mismos handles: listar, leer y borrar. Se deja S como estaba.
+  { const bak=await pg.evaluate(()=>JSON.stringify(S)); const B=n=>[...fs.readFileSync(path.join(FX,n))];
+    await pg.evaluate(async F=>{ const root=await navigator.storage.getDirectory(); try{ await root.removeEntry('dl',{recursive:true}); }catch(e){}
+      const dl=await root.getDirectoryHandle('dl',{create:true}), sub=await dl.getDirectoryHandle('sub',{create:true});
+      const put=async(d,n,data)=>{ const w=await (await d.getFileHandle(n,{create:true})).createWritable(); await w.write(typeof data==='string'?data:new Uint8Array(data)); await w.close(); };
+      await put(dl,'eStmt_2026-09-14.pdf',F.sav); await put(sub,'statement_old.pdf',F.chk); await put(dl,'Activity_Sept.csv','Date,Description,Amount\n09/01/2026,FOO,-5\n');
+      await put(dl,'Document (3).pdf',F.m1); await put(dl,'receipt_dinner.jpg',[255,216,255,0,1,2]); await put(dl,'vacation.jpg',[255,216,255,0,9]); await put(dl,'notes.txt','hola');
+      window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('dl'); },{sav:B('bofa_savings.pdf'),chk:B('bofa_checking.pdf'),m1:B('m1_invest.pdf')});
+    const opfs=()=>pg.evaluate(async()=>{ const dl=await (await navigator.storage.getDirectory()).getDirectoryHandle('dl'); const o=[]; const walk=async(d,p)=>{ for await (const [n,h] of d.entries()) h.kind==='file'?o.push(p+n):await walk(h,p+n+'/'); }; await walk(dl,''); return o.sort().join('|'); });
+    await pg.goto(U+'#ajustes'); await pg.waitForSelector('#cleanCard');
+    const c0=await pg.evaluate(()=>({after:$('#clAfter').checked,freq:$('#clFreq').value,help:!!document.querySelector('#cleanCard [data-help="clean"]'),scan:!!$('#clScan')}));
+    await pg.selectOption('#clFreq','w'); await pg.waitForTimeout(300);
+    ok(c0.after&&c0.freq===''&&c0.help&&c0.scan&&await pg.evaluate(()=>S.settings.clean.freq==='w'&&S.secret.cleanLast===today()&&/próxima/.test($('#cleanCard').innerText)),'limpieza: ajustes (ofrecer tras importar, revisión semanal que empieza a contar hoy)');
+    await pg.click('#clDir'); await pg.waitForTimeout(300); await pg.click('#clScan'); await pg.waitForSelector('#modal [data-cl]',{timeout:15000});
+    const sc=await pg.evaluate(()=>CLEAN.res.items.map(x=>x.kind+':'+x.path+':'+(x.sel?1:0)).sort().join('|'));
+    ok(sc==='img:receipt_dinner.jpg:0|imp:eStmt_2026-09-14.pdf:1|imp:sub/statement_old.pdf:1|stmt:Activity_Sept.csv:0|stmt:Document (3).pdf:0','limpieza: marca lo ya importado (por su huella, aunque cambie el nombre y esté en una subcarpeta) y propone lo que parece de tus cuentas ('+sc+')');
+    await pg.click('#clDel'); await pg.click('#cY'); await pg.waitForTimeout(500);
+    ok(await opfs()==='Activity_Sept.csv|Document (3).pdf|notes.txt|receipt_dinner.jpg|vacation.jpg','limpieza: borra solo lo marcado ('+await opfs()+')');
+    await pg.click('#clClose').catch(()=>{});
+    // Aviso cuando toca la revisión: la app revisa sola la carpeta (ya tiene permiso) y avisa de lo que encuentra
+    await pg.evaluate(()=>{ CLEAN.res=null; CLEAN.auto=''; S.secret.cleanLast=addDays(today(),-8); save(); location.hash='#resumen'; });
+    await pg.waitForFunction(()=>CLEAN.res&&CLEAN.res.items.length===3,null,{timeout:15000}); await pg.waitForTimeout(300);
+    ok(await pg.evaluate(()=>{ const a=computeAlerts().find(x=>/^clean:w:/.test(x.key)); return !!a&&a.lvl==='warn'&&/3 documentos/.test(a.t)&&a.go.clean==='review'; }),'limpieza: cuando toca, revisa la carpeta sola y avisa de lo que encuentra');
+    // Después de importar: ofrece borrar del ordenador los archivos importados (los busca en la carpeta por nombre, tamaño y huella)
+    const csv='Posting Date,Description,Amount\n12/01/2026,LIMPIEZA PRUEBA,-12.34\n';
+    await pg.evaluate(async t=>{ const dl=await (await navigator.storage.getDirectory()).getDirectoryHandle('dl'); const w=await (await dl.getFileHandle('Checking6789_activity_2026-12-01.csv',{create:true})).createWritable(); await w.write(t); await w.close(); },csv);
+    await pg.goto(U+'#importar'); await pg.waitForTimeout(300); await pg.setInputFiles('#fAll',[mem('Checking6789_activity_2026-12-01.csv',csv)]);
+    await pg.waitForFunction(()=>BATCH&&!BATCH.running,null,{timeout:10000}); await pg.waitForSelector('#clRecDel',{timeout:5000});
+    const bar=await pg.$eval('#cleanBar',e=>e.innerText); await pg.click('#clRecDel'); await pg.click('#cY'); await pg.waitForTimeout(600);
+    ok(/Checking6789_activity_2026-12-01\.csv/.test(bar)&&!/Checking6789/.test(await opfs())&&await pg.evaluate(()=>!document.querySelector('#clRecDel')&&/archivo borrado/.test($('#cleanBar').innerText)),'limpieza tras importar: borra del ordenador el archivo importado y avisa de los que no encuentra');
+    ok(await pg.evaluate(async()=>{ const t=JSON.stringify(await IDB.get('vault')); return !/receipt_dinner|Activity_Sept|Checking6789_activity_2026-12/.test(JSON.stringify(S.settings)+JSON.stringify(S.secret)); }),'limpieza: los nombres de los archivos encontrados no se guardan');
+    ok(await pg.evaluate(()=>{ CLEAN.res={at:today(),dir:'x',items:[{id:0}]}; cleanOnLock(); return !CLEAN.res&&!CLEAN.recent.length&&/cleanOnLock/.test(lockNow.toString()); }),'limpieza: al bloquear se olvida lo encontrado');
+    await pg.evaluate(async b=>{ S=JSON.parse(b); save(); await IDB.del('cleanDir'); CLEAN.dir=undefined; try{ await (await navigator.storage.getDirectory()).removeEntry('dl',{recursive:true}); }catch(e){} },bak);
+    await pg.goto(U+'#inversiones'); await pg.waitForTimeout(300); }
   await pg.click('.tabs-inline a[href="#jubilacion"]'); await pg.waitForTimeout(300);
   ok(await pg.evaluate(()=>location.hash==='#jubilacion'&&document.querySelector('nav a.on').getAttribute('href')==='#inversiones'&&/Pon tu año de nacimiento/.test(document.querySelector('#rOut').innerText)),'pestaña Jubilación pide el año de nacimiento');
   await pg.fill('#rBy','1986'); await pg.waitForTimeout(150);

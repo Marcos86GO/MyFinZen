@@ -243,6 +243,7 @@ function sanitizeState(st){
   if(Array.isArray(s.stmtOff)) S2.stmtOff=s.stmtOff.map(cleanId).filter(Boolean).slice(0,200);
   { const c=obj(s.cal), m=numStrict(c.min); // calendario: umbral de pagos importantes, notificación y días de cobro
     S2.cal={min:m!=null&&m>=0&&m<=1e7?Math.round(m):500,sys:c.sys===true,payDays:[...new Set(arr(c.payDays).map(d=>Math.round(numStrict(d)||0)).filter(d=>d>=1&&d<=31))].slice(0,4),noSug:arr(c.noSug).filter(x=>typeof x==='string'&&/^[\w:.-]{1,80}$/.test(x)).slice(-200)}; }
+  { const c=obj(s.clean); S2.clean={after:c.after!==false,freq:['d','w','m','q'].includes(c.freq)?c.freq:''}; } // limpieza de documentos (clean.js)
   S2.split=sanitizeSplitPrefs(s.split); // WhoseBill? (whosebill/core/split.js, se carga siempre con app.js)
   if(s.newsPrefs&&typeof s.newsPrefs==='object'){ const p=s.newsPrefs, w={}, rated={};
     for(const [k,v] of Object.entries(obj(p.w))){ const n=numStrict(v); if(/^[tsrkw]:[\p{L}\p{N}.&$%_-]{1,40}$/u.test(k)&&n) w[k]=Math.max(-6,Math.min(6,n)); }
@@ -271,6 +272,7 @@ function sanitizeState(st){
   { const sec=obj(o.secret), out={}; if(typeof sec.apiKey==='string'&&/^sk-ant-[\w-]+$/.test(sec.apiKey)) out.apiKey=sec.apiKey;
     const y=obj(sec.sync); if(['dropbox','file','manual'].includes(y.p)){ out.sync={p:y.p,dev:cleanId(y.dev)||uid()}; if(typeof y.rt==='string'&&/^[\w.~+/=-]{8,400}$/.test(y.rt)) out.sync.rt=y.rt; if(typeof y.last==='string'&&!isNaN(Date.parse(y.last))) out.sync.last=y.last.slice(0,30); }
     if(typeof sec.sk==='string'&&/^[0-9A-Z]{26}$/.test(sec.sk)) out.sk=sec.sk;
+    if(isoDate(sec.cleanLast)) out.cleanLast=sec.cleanLast; // última revisión de limpieza en este dispositivo (no se sincroniza)
     o.secret=out; }
   { const v=obj(o.sv), rev=numStrict(v.rev); if(rev!=null&&rev>=0) o.sv={rev:Math.round(rev),dev:str(v.dev,40),at:str(v.at,30)}; else delete o.sv; }
   o.v=1; o.created=typeof o.created==='string'?o.created:new Date().toISOString();
@@ -625,6 +627,7 @@ function computeAlerts(){
   cc.forEach(a=>{ if(a.apr && a.apr>0) A.push({lvl:'warn',key:'apr:'+a.id+':'+ym(today()),go:{h:'cuentas',acc:a.id},t:L(`<b>${esc(a.name)}</b> tiene ${fmt(balanceOf(a))} pendientes al ${a.apr}% APR. Pagarla entera cada mes evita intereses.`,`<b>${esc(a.name)}</b> has ${fmt(balanceOf(a))} outstanding at ${a.apr}% APR. Paying it in full every month avoids interest.`)}); });
   // rental
   S.accounts.filter(a=>a.kind==='property'&&a.rental).forEach(p=>{ const r=rentalPL(p); if(r.net<0) A.push({lvl:'warn',key:'rent:'+p.id+':'+Math.round(r.net),go:{h:'alquiler'},t:L(`<b>${esc(p.name)}</b> pierde unos ${fmt(-r.net)} al mes con las cifras configuradas.`,`<b>${esc(p.name)}</b> loses about ${fmt(-r.net)} a month with the configured figures.`)}); });
+  if(typeof cleanAlerts==='function') cleanAlerts(A); // limpieza de documentos del dispositivo (clean.js)
   if(typeof calAlerts==='function') calAlerts(A); // pagos importantes antes de la próxima nómina (cal.js)
   const ign=new Set(S.settings.alertIgnore||[]); A.forEach(a=>{ a.ignored=!!(a.key&&ign.has(a.key)); });
   return A;
@@ -633,7 +636,7 @@ function computeAlerts(){
 function alertsHTML(A){ const IC={good:'✓',warn:'!',crit:'!',info:'i'}; return A.map((a,i)=>`<div class="alert ${a.lvl}${a.go?' act':''}"><span class="ic">${IC[a.lvl]}</span>${a.go?`<button class="ab" data-ago="${i}"><span>${a.t.replace(/<\/?a\b[^>]*>/g,'')}</span>${ic('right','chev')}</button>`:`<div style="flex:1">${a.t}</div>`}${a.key?`<button class="ax" data-aign="${esc(a.key)}" title="${L('Ignorar','Ignore')}" aria-label="${L('Ignorar este aviso','Ignore this alert')}">${ic('close')}</button>`:''}</div>`).join(''); }
 function goAlert(go){ if(!go) return;
   if(go.h==='flujo'){ flujoFilter.month=go.month||'all'; flujoFilter.cat=go.cat||'all'; flujoFilter.q=''; flujoFilter.limit=200; }
-  const after=()=>{ if(go.acc&&acc(go.acc)) accountSheet(go.acc); if(go.link&&acc(go.link)) linkPropModal(go.link); if(go.sk) skEnterModal(); if(go.el){ const e=document.getElementById(go.el); if(e) window.scrollTo(0,e.getBoundingClientRect().top+window.scrollY-70); } };
+  const after=()=>{ if(go.acc&&acc(go.acc)) accountSheet(go.acc); if(go.link&&acc(go.link)) linkPropModal(go.link); if(go.sk) skEnterModal(); if(go.clean&&typeof cleanGo==='function') cleanGo(go.clean); if(go.el){ const e=document.getElementById(go.el); if(e) window.scrollTo(0,e.getBoundingClientRect().top+window.scrollY-70); } };
   if(location.hash==='#'+go.h) route(); else { location.hash='#'+go.h; } setTimeout(after,60); }
 function wireAlerts(root,A,refresh){
   root.querySelectorAll('[data-ago]').forEach(b=>b.onclick=()=>goAlert(A[+b.dataset.ago].go));
@@ -648,6 +651,10 @@ const VIEWS={};
    "Abrir con MyFinZen" (file_handlers / launchQueue) o soltados sobre la app. Se quedan solo en memoria hasta
    que la bóveda está abierta; al bloquear se descartan. */
 let SHARED_FILES=null;
+const FILE_H=new WeakMap(); // File → FileSystemFileHandle (soltado o "Abrir con"), solo en memoria, para la limpieza (clean.js)
+function dropFiles(e){ const dt=e&&e.dataTransfer; if(!dt) return []; const it=[...(dt.items||[])].filter(i=>i.kind==='file'); if(!it.length) return [...(dt.files||[])];
+  const out=[]; it.forEach(i=>{ let hp=null; try{ if(i.getAsFileSystemHandle) hp=i.getAsFileSystemHandle(); }catch(x){} const f=i.getAsFile(); if(!f) return; out.push(f);
+    if(hp) hp.then(h=>{ if(h&&h.kind==='file') FILE_H.set(f,h); }).catch(()=>{}); }); return out; }
 function takeFiles(fs){ fs=[...(fs||[])].filter(f=>f&&typeof f==='object'&&f.size>0).slice(0,20); if(!fs.length) return;
   SHARED_FILES=fs; if(S){ closeModal(); route(); } else toast(L(`Desbloquea la app para importar ${fs.length===1?'el archivo':`los ${fs.length} archivos`}`,`Unlock the app to import ${fs.length===1?'the file':`the ${fs.length} files`}`)); }
 async function takeShared(){ let u; try{ u=new URL(location.href); }catch(e){ return; } if(!u.searchParams.has('share')) return; const id=u.searchParams.get('share')||'';
@@ -656,7 +663,7 @@ async function takeShared(){ let u; try{ u=new URL(location.href); }catch(e){ re
   try{ const reg=await navigator.serviceWorker.ready; const sw=navigator.serviceWorker.controller||reg.active; if(!sw) return; const ch=new MessageChannel();
     const files=await new Promise(res=>{ ch.port1.onmessage=e=>res(e.data&&Array.isArray(e.data.files)?e.data.files:[]); sw.postMessage({type:'getShared',id},[ch.port2]); setTimeout(()=>res([]),5000); });
     takeFiles(files); }catch(e){} }
-if('launchQueue' in window){ try{ window.launchQueue.setConsumer(async lp=>{ if(!lp||!lp.files||!lp.files.length) return; const fs=[]; for(const h of lp.files){ try{ fs.push(await h.getFile()); }catch(e){} } takeFiles(fs); }); }catch(e){} }
+if('launchQueue' in window){ try{ window.launchQueue.setConsumer(async lp=>{ if(!lp||!lp.files||!lp.files.length) return; const fs=[]; for(const h of lp.files){ try{ const f=await h.getFile(); FILE_H.set(f,h); fs.push(f); }catch(e){} } takeFiles(fs); }); }catch(e){} }
 // Soltar archivos en cualquier parte de la app
 { let depth=0; const files=e=>!!(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files'));
   const hint=()=>{ let h=document.getElementById('dragHint'); if(!h){ h=document.createElement('div'); h.id='dragHint'; h.setAttribute('aria-hidden','true'); document.body.appendChild(h); } h.textContent=L('Suelta los extractos para importarlos','Drop the statements to import them'); };
@@ -664,7 +671,7 @@ if('launchQueue' in window){ try{ window.launchQueue.setConsumer(async lp=>{ if(
   document.addEventListener('dragover',e=>{ if(!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect='copy'; });
   document.addEventListener('dragleave',e=>{ if(!files(e)) return; depth=Math.max(0,depth-1); if(!depth) document.body.classList.remove('dragging'); });
   document.addEventListener('drop',e=>{ depth=0; document.body.classList.remove('dragging'); if(!files(e)) return; e.preventDefault(); // nunca dejar que el navegador abra el PDF
-    if(e.target&&e.target.closest&&e.target.closest('.drop')) return; takeFiles(e.dataTransfer.files); }); }
+    if(e.target&&e.target.closest&&e.target.closest('.drop')) return; takeFiles(dropFiles(e)); }); }
 function route(){ if(!S) return;
   if(location.hash==='#dividir'||location.hash==='#whosbill'){ history.replaceState(null,'','#whosebill'); }   // nombres antiguos del módulo
   if(SHARED_FILES){ const fs=SHARED_FILES; SHARED_FILES=null; setTimeout(()=>importFiles(fs),0); } const h=(location.hash||'#resumen').slice(1); const v=Object.prototype.hasOwnProperty.call(VIEWS,h)?h:'resumen';
@@ -676,6 +683,7 @@ function route(){ if(!S) return;
   try{ const R=reconcile(); if(R&&R.changed) save(); VIEWS[v]($('#app')); }
   catch(e){ console.warn('vista',v,e); $('#app').innerHTML=`<div class="alert crit"><span class="ic">!</span><div><b>${L('Algo ha fallado al mostrar esta pantalla.','Something went wrong showing this screen.')}</b> ${L('Tus datos no se han tocado. Prueba otra pestaña o recarga la app; si se repite, haz una copia cifrada y avísame.','Your data hasn\'t been touched. Try another tab or reload the app; if it keeps happening, make an encrypted backup and report it.')}<div class="muted" style="margin-top:4px">${esc(String(e&&e.message||e))}</div></div></div>`; }
   if(typeof calSysSoon==='function') calSysSoon(); // registro de avisos al día (cal.js)
+  if(typeof cleanTick==='function') cleanTick(); // revisión de limpieza si toca (clean.js)
   window.scrollTo(0,0); }
 window.addEventListener('hashchange',route);
 /* Solo se repinta si cambia el ancho: al abrir el teclado del móvil cambia la altura y repintar quitaba el foco de la casilla */
@@ -1389,7 +1397,7 @@ VIEWS.cuentas=(el)=>{
     <p class="muted" style="margin:12px 0 0">${L('¿Una casa, efectivo o una cuenta sin extractos?','A house, cash or an account without statements?')} <button class="sm" id="addNoDoc">${L('Crear sin documento','Create without a document')}</button></p></div>`}`;
   if($('#addA')) $('#addA').onclick=()=>addSheet({account:true});
   if($('#addNoDoc')) $('#addNoDoc').onclick=()=>editAccount(null,'cash');
-  if($('#dropFirst')){ const d=$('#dropFirst'); d.ondragover=e=>{e.preventDefault();d.classList.add('over')}; d.ondragleave=()=>d.classList.remove('over'); d.ondrop=e=>{e.preventDefault();d.classList.remove('over'); importFiles(e.dataTransfer.files,{isNew:true});}; $('#fFirst').onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; importFiles(fs,{isNew:true}); }; }
+  if($('#dropFirst')){ const d=$('#dropFirst'); d.ondragover=e=>{e.preventDefault();d.classList.add('over')}; d.ondragleave=()=>d.classList.remove('over'); d.ondrop=e=>{e.preventDefault();d.classList.remove('over'); importFiles(dropFiles(e),{isNew:true});}; $('#fFirst').onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; importFiles(fs,{isNew:true}); }; }
   $('#fAcc').onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; const t=$('#fAcc').dataset.target; if(t&&acc(t)) importFiles(fs,{forId:t}); };
   el.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>accountSheet(b.dataset.acc));
 };
@@ -1509,7 +1517,7 @@ VIEWS.importar=(el)=>{
   <div class="card" id="routine" style="margin-bottom:12px">${helpBtn('stmt_routine')}<div id="routineBody"></div>
     <input type="file" id="fRoutine" accept="${PICK_ACCEPT}" multiple hidden>
     <div class="drop" id="dropAll" style="margin-top:14px"><label class="pick">${ic('upload')}${L('Elegir extractos (PDF y CSV)','Choose statements (PDF and CSV)')}<input type="file" accept="${PICK_ACCEPT}" id="fAll" multiple></label><div class="muted" style="margin-top:8px">${quickTip()}</div></div>
-    <div id="batchOut"></div>
+    <div id="batchOut"></div><div id="cleanBar"></div>
     <p class="muted" style="margin:12px 0 0;font-size:12.5px">${ic('lock')} ${L('Los archivos se leen dentro de este dispositivo y no salen de él; solo se guardan, cifradas, las cifras y los movimientos.','Files are read on this device and never leave it; only the figures and transactions are saved, encrypted.')}</p></div>
   <details class="card" id="impMore"><summary><b>${L('Más formas de importar','More ways to import')}</b> <span class="muted">${L('archivo a archivo, CSV pegado','file by file, pasted CSV')}</span></summary>
     <h3 class="sec">${L('Revisar un archivo paso a paso','Review one file step by step')} ${helpBtn('imp_pdf',true)}</h3>
@@ -1524,10 +1532,10 @@ VIEWS.importar=(el)=>{
   ['#fCSV','#fPDF','#fAll'].forEach(id=>{ const i=$(id); let opened=false; i.addEventListener('click',()=>{ opened=false; setTimeout(()=>{ if(!opened&&document.hasFocus()) $('#wvNote').style.display=''; },2500); }); window.addEventListener('blur',()=>{opened=true;},{once:false}); i.addEventListener('change',()=>{opened=true;}); });
   // Un archivo: revisión paso a paso. Varios: importación por lotes.
   const run=(fs,one)=>{ if(!fs.length) return; if(fs.length>1||!one) importBatch(fs,{autoReview:fs.length===1}); else one(fs[0]); };
-  const wire=(drop,input,one)=>{ const d=$(drop); d.ondragover=e=>{e.preventDefault();d.classList.add('over')}; d.ondragleave=()=>d.classList.remove('over'); d.ondrop=e=>{e.preventDefault();d.classList.remove('over'); run([...e.dataTransfer.files],one);}; $(input).onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; run(fs,one); }; };
+  const wire=(drop,input,one)=>{ const d=$(drop); d.ondragover=e=>{e.preventDefault();d.classList.add('over')}; d.ondragleave=()=>d.classList.remove('over'); d.ondrop=e=>{e.preventDefault();d.classList.remove('over'); run(dropFiles(e),one);}; $(input).onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; run(fs,one); }; };
   wire('#dropCSV','#fCSV',handleCSV); wire('#dropPDF','#fPDF',queuePDF); wire('#dropAll','#fAll',null);
   $('#fRoutine').onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; const t=e.target.dataset.target; if(fs.length) importFiles(fs,{forId:t&&acc(t)?t:null}); };
-  renderRoutine(); importBanner(); if(BATCH&&!BATCH.running) renderBatch();
+  renderRoutine(); importBanner(); if(BATCH&&!BATCH.running) renderBatch(); if(typeof cleanRefresh==='function') cleanRefresh();
 };
 /* ---------- Extractos del mes: qué cuentas están al día y qué extractos faltan ----------
    Para cada cuenta con extractos (banco, tarjeta, inversión, jubilación, hijos, hipoteca) se toma la fecha del
@@ -1594,7 +1602,7 @@ function parseCSV(text){
   return rows.filter(r=>r.some(x=>x.trim()));
 }
 async function handleCSV(file){
-  startImport(file.name,await fileHash(file),true);
+  startImport(file.name,await fileHash(file),true,file);
   let text; try{ text=await file.text(); }catch(e){ toast(L('No pude leer el archivo','I couldn\'t read the file')); return; }
   const rows=parseCSV(text); if(!rows.length){ toast(L('El archivo está vacío','The file is empty')); return; }
   if(isHoldingsCSV(rows)){ renderHoldingsPreview(file.name,rows); return; }
@@ -1921,7 +1929,7 @@ function sanitizeExtract(res){ res=obj(res); const kinds=['cash','credit','broke
     tax_forms:arr(res.tax_forms).map(f=>{ f=obj(f); const fields={}; for(const [k,v] of Object.entries(obj(f.fields))){ const n=numStrict(v); if(/^\w{1,30}$/.test(k)&&n!=null) fields[k]=n; } const y=parseInt(f.tax_year); return {form:Object.prototype.hasOwnProperty.call(FORM_FIELDS_,f.form)?f.form:'OTHER',tax_year:y>2000&&y<2100?y:null,payer:str(f.payer,120),fields}; }).slice(0,20)}; }
 /* ---- Main PDF handler ---- */
 async function handlePDF(file){
-  startImport(file.name,await fileHash(file),true);
+  startImport(file.name,await fileHash(file),true,file);
   const out=$('#impOut'); out.innerHTML=`<div class="card">${L('Leyendo el PDF en tu dispositivo…','Reading the PDF on your device…')}</div>`;
   let text; try{ text=await pdfText(file); }catch(e){ pdfDone(`<div class="alert crit"><span class="ic">!</span><div>${L('No pude leer','I couldn\'t read')} ${esc(file.name)}: ${esc(e.message)}</div></div>`); return; }
   if(text.replace(/\s/g,'').length<40){ pdfDone('<div class="alert warn"><span class="ic">!</span><div>'+esc(file.name)+L(' parece una imagen escaneada y no tiene texto. Añade los datos a mano.',' looks like a scanned image and has no text. Add the data by hand.')+'</div></div>'); return; }
@@ -2149,7 +2157,7 @@ function fpPDF(r){ const tx=fpTx(r.tx), bal=r.cands&&r.cands.length?r.cands[0].v
 function fpHold(H){ return 'hold|'+fpOf(H.length,r2(H.reduce((s,x)=>s+x.value,0)),H.map(x=>x.sym).sort().join(',')); }
 function fpTax(type,year,payer,fields){ return 'tax|'+fpOf(type,year,payer)+'|'+Object.keys(fields).sort().map(k=>k+':'+r2(fields[k])).join(','); }
 function findImport(hash,fp){ const L_=S.imports||[]; return (hash&&L_.find(e=>e.hash===hash))||(fp&&L_.find(e=>e.fp===fp))||null; }
-function startImport(name,hash,force){ const prev=hash?findImport(hash,null):null; IMP_CTX={id:uid(),name,hash:hash||'',fp:'',force:!!force,prev,byHash:!!prev}; return IMP_CTX; }
+function startImport(name,hash,force,file){ const prev=hash?findImport(hash,null):null; IMP_CTX={id:uid(),name,hash:hash||'',fp:'',force:!!force,prev,byHash:!!prev,file:file||null}; return IMP_CTX; }
 // Comprueba la huella del contenido. Lote: devuelve un resultado "ya importado" (o null). Revisión: solo la anota.
 // Si el mismo archivo ya se importó pero ahora se lee distinto (la app aprendió a leer mejor ese formato), se vuelve a
 // importar reemplazando la importación anterior, sin que haga falta pulsar "Importar de nuevo".
@@ -2164,9 +2172,9 @@ function regImport(o){ const C=IMP_CTX; if(!C) return; const prev=C.prev;
     S.imports=(S.imports||[]).filter(e=>e.id!==prev.id); }
   S.imports=(S.imports||[]).filter(e=>!(C.hash&&e.hash===C.hash)&&!(C.fp&&e.fp===C.fp));
   S.imports.push(Object.assign({id:C.id,name:C.name.slice(0,160),hash:C.hash,fp:C.fp,added:today()},o)); if(S.imports.length>2000) S.imports=S.imports.slice(-2000);
-  C.prev=null; }
+  C.prev=null; if(typeof cleanNote==='function') cleanNote(C); }
 let BATCH=null;
-async function importOne(f,force){ const h=await fileHash(f); startImport(f.name,h,force);
+async function importOne(f,force){ const h=await fileHash(f); startImport(f.name,h,force,f);
   if(IMP_CTX.prev&&!force&&!IMP_CTX.prev.fp){ const r={status:'skip',dupOf:IMP_CTX.prev.id,msg:dupMsg(IMP_CTX.prev)}; IMP_CTX=null; return r; }
   const C=IMP_CTX; try{ const r=isPdfFile(f)?await autoPDF(f):await autoCSV(f);
     if(C.reread&&r&&r.status==='ok') r.msg=[r.msg,L('Ya estaba importado, pero ahora se lee mejor: reemplaza la importación anterior.','It was already imported, but it is now read better: it replaces the previous import.')].filter(Boolean).join(' · ');
@@ -2179,9 +2187,10 @@ async function importBatch(files,opt={}){
   for(let i=0;i<list.length;i++){ const f=list[i]; const pr=box.querySelector('.bprog'); if(pr) pr.textContent=L(`Procesando ${i+1} de ${list.length}: ${f.name}`,`Processing ${i+1} of ${list.length}: ${f.name}`);
     let r; try{ const h=b64(await crypto.subtle.digest('SHA-256',await f.arrayBuffer()));
       if(seen.has(h)) r={status:'skip',msg:L('Es el mismo archivo que otro de este lote','It is the same file as another one in this batch')};
-      else { seen.add(h); r=await importOne(f,false); } }catch(e){ IMP_CTX=null; r={status:'error',msg:String(e&&e.message||e)}; }
+      else { seen.add(h); r=await importOne(f,false); }
+      if(r.status==='skip'&&typeof cleanNote==='function') cleanNote({name:f.name,hash:h,file:f}); }catch(e){ IMP_CTX=null; r={status:'error',msg:String(e&&e.message||e)}; }
     r.file=f; r.name=f.name; BATCH.res.push(r); }
-  BATCH.running=false; save(); const R=reconcile(); if(R.changed) save(); BATCH.rec=R; renderBatch(); renderRoutine();
+  BATCH.running=false; save(); const R=reconcile(); if(R.changed) save(); BATCH.rec=R; renderBatch(); renderRoutine(); if(typeof cleanRefresh==='function') cleanRefresh();
   if(opt.autoReview&&BATCH.res.length===1&&BATCH.res[0].status==='review'){ const b=$('#batchOut [data-brev="0"]'); if(b) b.click(); }
   else { const np=BATCH.res.map(r=>r.needProp).filter(id=>id&&acc(id)&&!propOf(acc(id))); if(np.length===1) linkPropModal(np[0],()=>{ renderBatch(); renderRoutine(); }); }
 }
@@ -2872,6 +2881,7 @@ VIEWS.ajustes=(el)=>{
   el.innerHTML=`
   <div class="card" style="margin-bottom:12px">${helpBtn('lang')}<h2>${L('Idioma','Language')}</h2><p class="sub">${L('Elige el idioma de la aplicación. Se guarda en este dispositivo.','Choose the app language. It is saved on this device.')}</p><div class="row" style="justify-content:flex-start"><select id="sLang" style="max-width:220px"><option value="es" ${LANG==='es'?'selected':''}>Español</option><option value="en" ${LANG==='en'?'selected':''}>English</option></select></div></div>
   ${typeof syncCardHTML==='function'?syncCardHTML():''}
+  ${typeof cleanCardHTML==='function'?cleanCardHTML():''}
   <div class="card" style="margin-bottom:12px">${helpBtn('payshift')}<h2>${L('Tu nómina','Your paycheck')}</h2><p class="sub">${L('Si cobras a final de mes y ese dinero lo gastas el mes siguiente, cuenta la nómina en el mes siguiente para que el ahorro de cada mes sea real.','If you get paid at the end of the month and spend that money the next month, count the paycheck in the next month so each month\'s savings are real.')}</p>
    <label class="f" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="psOn" style="width:auto" ${S.settings.payShift?'checked':''}> ${L('Contar la nómina en el mes siguiente si la cobro a partir del día','Count the paycheck in the next month if I get it from day')}</label>
    <div class="row" style="justify-content:flex-start"><select id="psDay" style="max-width:120px" ${S.settings.payShift?'':'disabled'}>${Array.from({length:17},(_,i)=>i+15).map(d=>`<option value="${d}" ${(S.settings.payShift||payShiftGuess()||25)===d?'selected':''}>${d}</option>`).join('')}</select></div>
@@ -2918,7 +2928,7 @@ VIEWS.ajustes=(el)=>{
   <div class="spacer"></div>
   <div class="card">${helpBtn('wipe')}<h2>${L('Borrar todo','Delete everything')}</h2><p class="sub">${L('Elimina todos los datos de este dispositivo. Haz antes una copia.','Removes all data from this device. Make a backup first.')}</p><button class="dan" id="wipe">${L('Borrar todos los datos','Delete all data')}</button></div>
   <p class="muted" style="margin-top:14px">${L(`Datos: ${S.accounts.length} cuentas · ${S.snapshots.length} saldos · ${S.tx.length} movimientos.`,`Data: ${S.accounts.length} accounts · ${S.snapshots.length} balances · ${S.tx.length} transactions.`)}</p>`;
-  $('#sLang').onchange=e=>setLang(e.target.value); if(typeof wireSyncCard==='function') wireSyncCard(el); wireSK(el);
+  $('#sLang').onchange=e=>setLang(e.target.value); if(typeof wireSyncCard==='function') wireSyncCard(el); if(typeof wireCleanCard==='function') wireCleanCard(el); wireSK(el);
   const psSet=()=>{ const on=$('#psOn').checked; $('#psDay').disabled=!on; S.settings.payShift=on?+$('#psDay').value:0; S.settings.payShiftAsked=true; save(); toast(on?L('La nómina desde el día ','Paychecks from day ')+$('#psDay').value+L(' cuenta para el mes siguiente',' count for the next month'):L('La nómina cuenta en el mes en que la cobras','Paychecks count in the month you get them')); };
   $('#psOn').onchange=psSet; $('#psDay').onchange=psSet;
   $('#sCats').onclick=()=>manageCats();
@@ -2941,7 +2951,7 @@ VIEWS.ajustes=(el)=>{
   $('#sKeyTest').onclick=async()=>{ const m=$('#sKeyMsg'); m.textContent=L('Probando…','Testing…'); try{ const r=await claudeCall('Responde solo: OK',{modelTier:'quick',maxTokens:10,stream:false}); m.textContent=L('Funciona ✓ (','Works ✓ (')+r.text.trim()+')'; }catch(e){ m.textContent=e.message; } };
   if($('#sKeyDel')) $('#sKeyDel').onclick=()=>{ if(S.secret) delete S.secret.apiKey; save(); route(); };
   $('#reCat').onclick=()=>{ let n=0; S.tx.forEach(t=>{ if(t.manual||t.rec) return; const c=categorize(t.desc,t.amount)||otherCat(t.amount); if(c!==t.cat){t.cat=c;n++;} }); save(); toast(L(`${n} movimientos recategorizados`,`${n} transactions recategorized`)); };
-  $('#wipe').onclick=async()=>{ if(await confirmModal(L('¿Borrar todo?','Delete everything?'),`<p>${L('Se borrarán los datos, la contraseña y las passkeys de este dispositivo. No se puede deshacer.','The data, password and passkeys on this device will be deleted. This cannot be undone.')}</p>`)){ clearTimeout(saveTimer); saveTimer=null; await persistQ; VAULT.dk=null; S=null; await IDB.set('vault',null); await IDB.del('syncHandle'); await IDB.del('calsched'); try{ localStorage.removeItem('mfz-lang'); }catch(e){} location.hash=''; location.reload(); } };
+  $('#wipe').onclick=async()=>{ if(await confirmModal(L('¿Borrar todo?','Delete everything?'),`<p>${L('Se borrarán los datos, la contraseña y las passkeys de este dispositivo. No se puede deshacer.','The data, password and passkeys on this device will be deleted. This cannot be undone.')}</p>`)){ clearTimeout(saveTimer); saveTimer=null; await persistQ; VAULT.dk=null; S=null; await IDB.set('vault',null); await IDB.del('syncHandle'); await IDB.del('calsched'); await IDB.del('cleanDir'); try{ localStorage.removeItem('mfz-lang'); }catch(e){} location.hash=''; location.reload(); } };
 };
 
 /* ---------- Modal helpers ---------- */
@@ -3084,7 +3094,7 @@ async function unlockWithPasskey(){
 }
 /* ---------- Bloqueo ---------- */
 let lockTimer=null, hiddenAt=0;
-function lockNow(){ SHARED_FILES=null; SK_PENDING=null; if(typeof syncOnLock==='function') syncOnLock(); if(typeof splitOnLock==='function') splitOnLock(); if(S) flushSave(); clearTimeout(lockTimer); if(VAULT.dkRaw) VAULT.dkRaw.fill(0); VAULT.dk=null; VAULT.dkRaw=null; S=null; REC=null; NEWS.data=null; NEWS.tk='all'; NEWS.q=''; NEWS.shown=null; NEWS.showLow=false; { const f=$('#nfb'); if(f) f.remove(); } closeModal(); $('#app').innerHTML=''; showGate('unlock',true); }
+function lockNow(){ SHARED_FILES=null; if(typeof cleanOnLock==='function') cleanOnLock(); SK_PENDING=null; if(typeof syncOnLock==='function') syncOnLock(); if(typeof splitOnLock==='function') splitOnLock(); if(S) flushSave(); clearTimeout(lockTimer); if(VAULT.dkRaw) VAULT.dkRaw.fill(0); VAULT.dk=null; VAULT.dkRaw=null; S=null; REC=null; NEWS.data=null; NEWS.tk='all'; NEWS.q=''; NEWS.shown=null; NEWS.showLow=false; { const f=$('#nfb'); if(f) f.remove(); } closeModal(); $('#app').innerHTML=''; showGate('unlock',true); }
 function bumpLock(){ clearTimeout(lockTimer); if(!S) return; const m=(S.settings&&S.settings.lockMin)||5; lockTimer=setTimeout(()=>{ if(S) lockNow(); },m*60000); }
 ['pointerdown','keydown','scroll','touchstart'].forEach(ev=>window.addEventListener(ev,()=>{ if(S) bumpLock(); },{passive:true}));
 document.addEventListener('visibilitychange',()=>{ if(document.hidden){ hiddenAt=Date.now(); if(S) flushSave(); } else if(S&&hiddenAt&&Date.now()-hiddenAt>((S.settings.lockMin||5)*60000)) lockNow(); });
