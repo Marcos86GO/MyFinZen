@@ -312,6 +312,26 @@ let ANTH=0; // peticiones a la API de Claude (WhoseBill? no debe hacer ninguna)
     ok(/Checking6789_activity_2026-12-01\.csv/.test(bar)&&!/Checking6789/.test(await opfs())&&await pg.evaluate(()=>!document.querySelector('#clRecDel')&&/archivo borrado/.test($('#cleanBar').innerText)),'limpieza tras importar: borra del ordenador el archivo importado y avisa de los que no encuentra');
     ok(await pg.evaluate(async()=>{ const t=JSON.stringify(await IDB.get('vault')); return !/receipt_dinner|Activity_Sept|Checking6789_activity_2026-12/.test(JSON.stringify(S.settings)+JSON.stringify(S.secret)); }),'limpieza: los nombres de los archivos encontrados no se guardan');
     ok(await pg.evaluate(()=>{ CLEAN.res={at:today(),dir:'x',items:[{id:0}]}; cleanOnLock(); return !CLEAN.res&&!CLEAN.recent.length&&/cleanOnLock/.test(lockNow.toString()); }),'limpieza: al bloquear se olvida lo encontrado');
+    // Android: el sistema no deja abrir Descargas entera; se eligen los archivos con el selector del sistema (simulado con OPFS)
+    const csv2='Posting Date,Description,Amount\n12/02/2026,LIMPIEZA ANDROID,-7.89\n';
+    await pg.evaluate(async t=>{ const dl=await (await navigator.storage.getDirectory()).getDirectoryHandle('dl'); const w=await (await dl.getFileHandle('Checking6789_activity_2026-12-02.csv',{create:true})).createWritable(); await w.write(t); await w.close();
+      CLEAN_DEV='android'; CLEAN.native=false; CLEAN.recent=[]; CLEAN.msg=''; window.PICKS=[]; window.PICK_NAMES=['Checking6789_activity_2026-12-02.csv'];
+      window.showOpenFilePicker=async o=>{ window.PICKS.push(o||{}); const dl=await (await navigator.storage.getDirectory()).getDirectoryHandle('dl'); const out=[]; for await (const [n,h] of dl.entries()) if(h.kind==='file'&&window.PICK_NAMES.includes(n)) out.push(h); return out; };
+      location.hash='#ajustes'; },csv2);
+    await pg.waitForSelector('#clPick'); ok(await pg.evaluate(()=>cleanMode()==='pick'&&!$('#clScan')&&/Descargas entera/.test($('#cleanCard').innerText)),'limpieza en Android: sin carpeta, con «Elegir archivos de Descargas»');
+    await pg.evaluate(()=>{ location.hash='#importar'; }); await pg.waitForSelector('#fAll',{state:'attached'}); await pg.click('label:has(#fAll)');
+    await pg.waitForFunction(()=>BATCH&&!BATCH.running&&BATCH.res.length,null,{timeout:10000}); await pg.waitForSelector('#clRecDel',{timeout:5000});
+    const bar2=await pg.$eval('#cleanBar',e=>e.innerText); await pg.click('#clRecDel'); await pg.click('#cY'); await pg.waitForTimeout(600);
+    ok(/del teléfono/.test(bar2)&&await pg.evaluate(()=>window.PICKS.length===1&&window.PICKS[0].startIn==='downloads'&&S.tx.some(t=>/LIMPIEZA ANDROID/.test(t.desc||'')))&&!/Checking6789/.test(await opfs()),'limpieza en Android: «Elegir extractos» usa el selector del sistema e importa; después borra el archivo original del teléfono ('+await opfs()+')');
+    await pg.evaluate(()=>{ window.PICK_NAMES=['Activity_Sept.csv','receipt_dinner.jpg','vacation.jpg','notes.txt']; location.hash='#ajustes'; }); await pg.waitForSelector('#clPick'); await pg.click('#clPick');
+    await pg.waitForSelector('#modal [data-cl]',{timeout:15000});
+    const sc2=await pg.evaluate(()=>CLEAN.res.pick&&CLEAN.res.items.map(x=>x.kind+':'+x.name+':'+(x.sel?1:0)).sort().join('|'));
+    ok(sc2==='img:receipt_dinner.jpg:1|other:notes.txt:1|other:vacation.jpg:1|stmt:Activity_Sept.csv:0','limpieza en Android: clasifica los archivos elegidos y deja sin marcar el extracto sin importar ('+sc2+')');
+    await pg.click('#clDel'); await pg.click('#cY'); await pg.waitForTimeout(500);
+    ok(await opfs()==='Activity_Sept.csv|Document (3).pdf','limpieza en Android: borra los marcados ('+await opfs()+')');
+    await pg.click('#clClose').catch(()=>{});
+    ok(await pg.evaluate(()=>{ CLEAN.res=null; S.secret.cleanLast=addDays(today(),-8); const a=computeAlerts().find(x=>/^clean:w:/.test(x.key)); return !!a&&a.go.clean==='scan'&&/teléfono/.test(a.t); }),'limpieza en Android: el aviso periódico lleva a elegir los archivos');
+    await pg.evaluate(()=>{ CLEAN_DEV=DEVICE; CLEAN.recent=[]; CLEAN.msg=''; });
     await pg.evaluate(async b=>{ S=JSON.parse(b); save(); await IDB.del('cleanDir'); CLEAN.dir=undefined; try{ await (await navigator.storage.getDirectory()).removeEntry('dl',{recursive:true}); }catch(e){} },bak);
     await pg.goto(U+'#inversiones'); await pg.waitForTimeout(300); }
   await pg.click('.tabs-inline a[href="#jubilacion"]'); await pg.waitForTimeout(300);
